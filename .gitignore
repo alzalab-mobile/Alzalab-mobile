@@ -1,0 +1,12 @@
+build/
+.dart_tool/
+.idea/
+*.iml
+releases/
+android/key.properties
+android/app/*.jks
+*.jks
+*.keystore
+items_tool/settings.json
+settings.json
+local.properties

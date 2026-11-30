@@ -1,0 +1,9 @@
+1 -تغيير الاصدار في ملف C:\expense_app\pubspec.yaml
+2- بنا التطبيق بالامر : flutter build apk --release --split-per-abi
+3 - تغيير اسم التطبيق الى alzalab-1.0.2  ورفعه الا الموقع 
+4 - اضافة سطر الاصدا برقم البناء : 
+insert into public.app_releases (build, version, apk_url, notes, force_update)
+values (3, '1.0.2',
+  'https://eoxucwoohwwkiqvtgqqq.supabase.co/storage/v1/object/public/apk/alzalab-1.0.2.apk',
+  'اكتب ما الجديد',
+  false);

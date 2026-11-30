@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  workflow_dispatch:        # run by hand from the GitHub phone app
+  push:
+    tags: ['v*']            # or push a tag like v1.0.5
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > android/app/upload-keystore.jks
+          cat > android/key.properties <<PROPS
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          PROPS
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi
+      - name: Read version
+        id: v
+        run: |
+          full=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          echo "ver=${full%%+*}" >> $GITHUB_OUTPUT
+      - name: Rename
+        run: |
+          mkdir out
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk out/alzalab-${{ steps.v.outputs.ver }}.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk out/alzalab-${{ steps.v.outputs.ver }}-v7a.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ steps.v.outputs.ver }}-${{ github.run_number }}
+          name: ${{ steps.v.outputs.ver }} (#${{ github.run_number }})
+          files: out/*.apk
