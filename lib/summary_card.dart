@@ -6,6 +6,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'logo_data.dart';
 import 'main.dart' show supabase;
+import 'staff_schedule_page.dart' show runStaffSchedule;
 import 'utils.dart';
 
 /// بطاقة الملخص السريع في الصفحة الرئيسية (الأرقام مخفية افتراضياً)
@@ -47,6 +48,9 @@ class _SummaryCardState extends State<SummaryCard> {
   void initState() {
     super.initState();
     appRefresh.addListener(_reload);
+    runStaffSchedule().then((n) {
+      if (n > 0) appRefresh.value++;
+    });
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'brand.dart';
 import 'main.dart' show supabase;
 import 'pdf_export.dart';
 import 'period_filter.dart';
@@ -107,7 +108,14 @@ String acctBalText(num bal) {
       : 'له ${formatAmount(bal.abs())} ر.ي';
 }
 
-const _entryNames = {'bonus': 'إضافي', 'penalty': 'خصم', 'installment': 'قسط سلفة'};
+const _entryNames = {
+  'bonus': 'إضافي',
+  'penalty': 'خصم',
+  'installment': 'قسط سلفة',
+  'journal_debit': 'قيد مدين',
+  'journal_credit': 'قيد دائن',
+  'salary_part': 'دفعة راتب',
+};
 
 Widget ledgerTile(Map<String, dynamic> r) {
   if (r['_entry'] != null) {
@@ -543,11 +551,104 @@ class CashStatementTab extends StatefulWidget {
 class _CashStatementTabState extends State<CashStatementTab> {
   late Future<List<_CashItem>> _future = _fetch();
   Period _period = Period.month;
+  Map<String, dynamic>? _dayCode; // رمز عمليات الصندوق لليوم
 
   @override
   void initState() {
     super.initState();
     appRefresh.addListener(_reload);
+    _loadCode();
+  }
+
+  Future<void> _loadCode() async {
+    try {
+      final r = await supabase.rpc('cash_day_code_get');
+      _dayCode = (r is List && r.isNotEmpty)
+          ? Map<String, dynamic>.from(r.first as Map)
+          : null;
+    } catch (_) {
+      _dayCode = null;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editCode() async {
+    final c = TextEditingController(text: '${_dayCode?['c_code'] ?? ''}');
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('رمز عمليات الصندوق لليوم',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: const InputDecoration(
+                labelText: 'الرمز', hintText: 'رقم السند أو أي رمز للتوثيق'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, c.text.trim()),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    if (v == null) return;
+    try {
+      await supabase.rpc('cash_day_code_set', params: {'p_code': v});
+      await _loadCode();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(arabicError(e))));
+      }
+    }
+  }
+
+  Widget _dayCodeCard() {
+    final code = '${_dayCode?['c_code'] ?? ''}';
+    final has = code.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: brandGold),
+      ),
+      child: Row(children: [
+        const Icon(Icons.tag, color: brandGoldDark),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('رمز عمليات الصندوق لليوم',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+              Text(has ? code : 'لم يُحدَّد بعد',
+                  style: TextStyle(
+                      fontSize: has ? 20 : 14,
+                      fontWeight: FontWeight.w900,
+                      color: has ? brandDark : const Color(0xFF9CA3AF))),
+              if (has && '${_dayCode?['c_by'] ?? ''}'.isNotEmpty)
+                Text('بواسطة ${_dayCode!['c_by']}',
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFF8A93A0))),
+            ],
+          ),
+        ),
+        if (can('book_accounting'))
+          IconButton(
+            tooltip: has ? 'تعديل الرمز' : 'تحديد الرمز',
+            icon: Icon(has ? Icons.edit_outlined : Icons.add_circle_outline),
+            onPressed: _editCode,
+          ),
+      ]),
+    );
   }
 
   @override
@@ -608,6 +709,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
     setState(() {
       _future = _fetch();
     });
+    _loadCode();
   }
 
   @override
@@ -636,7 +738,8 @@ class _CashStatementTabState extends State<CashStatementTab> {
               : () => runExport(context, () {
                         return shareStatementPdf(
                           title: 'كشف حساب الصندوق',
-                          subtitle: 'الفترة: ${_period.label}',
+                          subtitle: 'الفترة: ${_period.label}'
+                              '${_period.kind == PeriodKind.today && '${_dayCode?['c_code'] ?? ''}'.isNotEmpty ? ' • رمز اليوم: ${_dayCode!['c_code']}' : ''}',
                           summary: [
                             MapEntry('إجمالي المصروف',
                                 '${formatAmount(emp + gen)} ر.ي'),
@@ -670,6 +773,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
               PeriodBar(
                   value: _period,
                   onChanged: (p) => setState(() => _period = p)),
+              if (_period.kind == PeriodKind.today) _dayCodeCard(),
               const SizedBox(height: 10),
               darkCard([
                 const Text('إجمالي المصروف من الصندوق',

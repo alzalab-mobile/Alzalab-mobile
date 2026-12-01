@@ -233,8 +233,8 @@ const _permSections = <_PermSection>[
     'periodic_view', 'periodic_manage', 'periodic_disburse',
   ]),
   _PermSection('الرواتب وقيود الموظفين', Icons.payments_outlined, [
-    'salaries_manage', 'entries_add', 'entries_view_all', 'entries_edit',
-    'entries_delete',
+    'salaries_manage', 'entries_add', 'entries_journal', 'entries_view_all',
+    'entries_edit', 'entries_delete',
   ]),
   _PermSection('المشتريات', Icons.shopping_cart_outlined, [
     'purchases_view', 'purchases_edit', 'purchases_cost',
