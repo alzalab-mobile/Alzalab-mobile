@@ -4,6 +4,7 @@ import 'app_state.dart' show can;
 import 'brand_tabs.dart';
 import 'permissions_page.dart';
 import 'registrations_page.dart';
+import 'salaries_page.dart';
 import 'users_page.dart';
 
 /// «إدارة المستخدمين»: طلبات التسجيل + صلاحيات المستخدمين + إدارة المستخدمين
@@ -36,6 +37,12 @@ class UsersAdminPage extends StatelessWidget {
       labels.add('المستخدمون');
       icons.add(Icons.group_outlined);
       views.add(const UsersPage(embedded: true));
+    }
+
+    if (can('salaries_manage')) {
+      labels.add('الرواتب');
+      icons.add(Icons.payments_outlined);
+      views.add(const SalariesPage(embedded: true));
     }
 
     return Scaffold(

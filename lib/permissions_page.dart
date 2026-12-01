@@ -18,6 +18,7 @@ class PermissionsPage extends StatefulWidget {
 class _PermissionsPageState extends State<PermissionsPage> {
   late Future<List<Map<String, dynamic>>> _future = _load();
   final Set<String> _selected = {};
+  String? _roleFilter; // null = الكل
 
   Future<List<Map<String, dynamic>>> _load() async {
     final me = supabase.auth.currentUser!.id;
@@ -39,26 +40,77 @@ class _PermissionsPageState extends State<PermissionsPage> {
         builder: (_) => PermissionEditorPage(users: chosen)));
   }
 
-  Widget selectAllBtn(List<Map<String, dynamic>> users) => TextButton(
-        onPressed: () => setState(() {
-          if (_selected.length == users.length) {
-            _selected.clear();
-          } else {
-            _selected
-              ..clear()
-              ..addAll([for (final u in users) u['id'] as String]);
-          }
-        }),
-        child: Text(
-            _selected.length == users.length ? 'إلغاء التحديد' : 'تحديد الكل'),
-      );
+  Widget selectAllBtn(List<Map<String, dynamic>> users) {
+    final allSel = users.isNotEmpty && _selected.length == users.length;
+    return TextButton(
+      onPressed: () => setState(() {
+        if (allSel) {
+          _selected.clear();
+        } else {
+          _selected
+            ..clear()
+            ..addAll([for (final u in users) u['id'] as String]);
+        }
+      }),
+      child: Text(allSel ? 'إلغاء التحديد' : 'تحديد الكل (${users.length})'),
+    );
+  }
+
+  /// فلترة سريعة حسب نوع الموظف. تغيير الفلتر يمسح التحديد كي لا يبقى محدَّد مخفي.
+  Widget _roleChips(List<Map<String, dynamic>> all) {
+    int n(String? r) =>
+        r == null ? all.length : all.where((u) => u['role'] == r).length;
+    final opts = <MapEntry<String?, String>>[
+      const MapEntry(null, 'الكل'),
+      const MapEntry('employee', 'موظف'),
+      const MapEntry('cashier', 'أمين صندوق'),
+      const MapEntry('deputy', 'نائب'),
+      if (all.any((u) => u['role'] == 'storekeeper'))
+        const MapEntry('storekeeper', 'أمين مخازن'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(children: [
+        for (var i = 0; i < opts.length; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Expanded(
+            child: ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: EdgeInsets.zero,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+              showCheckmark: false,
+              label: SizedBox(
+                width: double.infinity,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('${opts[i].value} (${n(opts[i].key)})',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
+              ),
+              selected: _roleFilter == opts[i].key,
+              selectedColor: const Color(0xFFFFF1C2),
+              onSelected: (_) => setState(() {
+                _roleFilter = opts[i].key;
+                _selected.clear();
+              }),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _future,
       builder: (context, s) {
-        final users = s.data ?? const <Map<String, dynamic>>[];
+        final allUsers = s.data ?? const <Map<String, dynamic>>[];
+        final users = _roleFilter == null
+            ? allUsers
+            : [for (final u in allUsers) if (u['role'] == _roleFilter) u];
         return Scaffold(
           appBar: widget.embedded
               ? null
@@ -93,6 +145,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
                   : ListView(
                       padding: const EdgeInsets.all(14),
                       children: [
+                        if (allUsers.isNotEmpty) _roleChips(allUsers),
                         if (widget.embedded && users.isNotEmpty)
                           Align(
                               alignment: AlignmentDirectional.centerEnd,
@@ -147,6 +200,50 @@ Widget emptyNoteWidget(String t) => Padding(
           child: Text(t, style: const TextStyle(color: Color(0xFF5B6572)))),
     );
 
+class _PermSection {
+  final String title;
+  final IconData icon;
+  final List<String> keys;
+  const _PermSection(this.title, this.icon, this.keys);
+}
+
+/// أقسام الصلاحيات. أي مفتاح غير مذكور هنا يظهر تلقائيًا في قسم «أخرى».
+const _permSections = <_PermSection>[
+  _PermSection('المصروفات والطلبات', Icons.receipt_long_outlined, [
+    'mod_expenses', 'tab_request', 'tab_statement', 'submit_cash',
+    'submit_deposit', 'submit_general', 'help_colleague', 'approve_requests',
+    'edit_amount', 'override_cap', 'disburse_cash', 'execute_deposit',
+    'book_accounting', 'view_cash_statement', 'view_others_statements',
+    'delete_operations',
+  ]),
+  _PermSection('الاقتراحات', Icons.lightbulb_outline, [
+    'submit_suggestion', 'view_suggestions', 'sug_edit_own', 'sug_delete_own',
+    'sug_edit_all', 'sug_delete_all',
+  ]),
+  _PermSection('الرسائل', Icons.chat_bubble_outline, [
+    'messages_read', 'messages_private', 'messages_general',
+  ]),
+  _PermSection('نقدية الجوالات', Icons.phone_android_outlined, [
+    'phones_cash', 'phones_edit', 'phones_accounts',
+  ]),
+  _PermSection('مرتجعات الموردين', Icons.assignment_return_outlined, [
+    'returns_view', 'returns_edit', 'returns_lists',
+  ]),
+  _PermSection('المصاريف الدورية', Icons.event_repeat_outlined, [
+    'periodic_view', 'periodic_manage', 'periodic_disburse',
+  ]),
+  _PermSection('الرواتب وقيود الموظفين', Icons.payments_outlined, [
+    'salaries_manage', 'entries_add', 'entries_view_all', 'entries_edit',
+    'entries_delete',
+  ]),
+  _PermSection('المشتريات', Icons.shopping_cart_outlined, [
+    'purchases_view', 'purchases_edit', 'purchases_cost',
+  ]),
+  _PermSection('إدارة النظام', Icons.settings_outlined, [
+    'manage_users',
+  ]),
+];
+
 class PermissionEditorPage extends StatefulWidget {
   final List<Map<String, dynamic>> users;
   const PermissionEditorPage({super.key, required this.users});
@@ -162,6 +259,7 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
   bool _loading = true;
   String? _error;
   final Set<String> _busy = {};
+  String _q = '';
 
   @override
   void initState() {
@@ -231,6 +329,132 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
     if (mounted) setState(() => _busy.remove(perm));
   }
 
+  /// تشغيل/إيقاف عدة صلاحيات دفعة واحدة (قسم كامل) ثم تحديث الصفحة مرة واحدة.
+  Future<void> _toggleMany(List<String> perms, bool value) async {
+    final todo = [
+      for (final k in perms)
+        if (_vals.containsKey(k) &&
+            !((_vals[k] ?? const <bool>[]).every((x) => x == value)))
+          k
+    ];
+    if (todo.isEmpty) return;
+    setState(() => _busy.addAll(todo));
+    try {
+      for (final k in todo) {
+        await supabase.rpc('set_permissions', params: {
+          'p_users': [for (final u in widget.users) u['id']],
+          'p_perm': k,
+          'p_allowed': value,
+        });
+      }
+      await _load();
+      notifyChanged();
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(arabicError(e)),
+            backgroundColor: const Color(0xFFB91C1C)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى'),
+            backgroundColor: Color(0xFFB91C1C)));
+      }
+    }
+    if (mounted) setState(() => _busy.removeAll(todo));
+  }
+
+  // اسم الصلاحية داخل القسم بدون بادئة القسم (ما قبل «: »)
+  String _short(String label) {
+    final i = label.indexOf(': ');
+    return i < 0 ? label : label.substring(i + 2);
+  }
+
+  List<Widget> _sections() {
+    final words = _q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    bool match(String k) {
+      if (words.isEmpty) return true;
+      final hay = '${permLabels[k] ?? ''}'.toLowerCase();
+      return words.every(hay.contains);
+    }
+
+    final used = <String>{for (final sec in _permSections) ...sec.keys};
+    final all = <_PermSection>[
+      ..._permSections,
+      _PermSection('أخرى', Icons.more_horiz, [
+        for (final k in permLabels.keys)
+          if (!used.contains(k)) k
+      ]),
+    ];
+    final out = <Widget>[];
+    for (final sec in all) {
+      final keys = [
+        for (final k in sec.keys)
+          if (permLabels.containsKey(k) && _vals.containsKey(k)) k
+      ];
+      if (keys.isEmpty) continue;
+      final shown = [for (final k in keys) if (match(k)) k];
+      if (shown.isEmpty) continue;
+      final on = keys.where((k) => (_vals[k] ?? const <bool>[]).every((x) => x)).length;
+      final allOn = on == keys.length;
+      out.add(Card(
+        elevation: 0,
+        color: Colors.white,
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: PageStorageKey('perm-${sec.title}-${words.isEmpty ? 0 : 1}'),
+            initiallyExpanded: words.isNotEmpty,
+            leading: Icon(sec.icon, color: brandGoldDark),
+            title: Row(children: [
+              Expanded(
+                child: Text(sec.title,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w900)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                decoration: BoxDecoration(
+                  color: on == 0
+                      ? const Color(0xFFF3F4F6)
+                      : (allOn ? const Color(0xFFDCFCE7) : const Color(0xFFFFF1C2)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text('$on/${keys.length}',
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w900)),
+              ),
+            ]),
+            childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            children: [
+              Row(children: [
+                TextButton(
+                  onPressed: () => _toggleMany(keys, true),
+                  child: const Text('تشغيل الكل'),
+                ),
+                TextButton(
+                  onPressed: () => _toggleMany(keys, false),
+                  child: const Text('إيقاف الكل',
+                      style: TextStyle(color: Color(0xFFB91C1C))),
+                ),
+              ]),
+              for (final k in shown) _row(k, _short(permLabels[k]!)),
+            ],
+          ),
+        ),
+      ));
+    }
+    if (out.isEmpty) {
+      out.add(const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: Text('لا توجد صلاحيات مطابقة'))));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final names = [for (final u in widget.users) '${u['full_name']}'];
@@ -271,7 +495,22 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    for (final e in permLabels.entries) _row(e.key, e.value),
+                    TextField(
+                      onChanged: (v) => setState(() => _q = v.trim()),
+                      decoration: InputDecoration(
+                        hintText: 'بحث في الصلاحيات',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE5E7EB))),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ..._sections(),
                   ],
                 ),
     );
@@ -286,8 +525,8 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
     final custom = d.any((x) => !x);
     return Card(
       elevation: 0,
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 8),
+      color: const Color(0xFFFAFAFA),
+      margin: const EdgeInsets.only(bottom: 6),
       child: SwitchListTile(
         value: all,
         activeColor: brandGold,

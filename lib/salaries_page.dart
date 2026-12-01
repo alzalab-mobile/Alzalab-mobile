@@ -5,7 +5,8 @@ import 'ops_actions.dart' show toastOf;
 import 'utils.dart';
 
 class SalariesPage extends StatefulWidget {
-  const SalariesPage({super.key});
+  final bool embedded;
+  const SalariesPage({super.key, this.embedded = false});
   @override
   State<SalariesPage> createState() => _SalariesPageState();
 }
@@ -79,7 +80,7 @@ class _SalariesPageState extends State<SalariesPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الرواتب')),
+        appBar: widget.embedded ? null : AppBar(title: const Text('الرواتب')),
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),

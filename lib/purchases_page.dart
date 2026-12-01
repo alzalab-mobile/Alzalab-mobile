@@ -72,6 +72,125 @@ Future<Map<String, dynamic>?> _pickParty(
   );
 }
 
+/// إضافة صنف غير موجود في قائمة الأصناف إلى دفتر المورد. يرجع true عند النجاح.
+Future<bool> _addCustomItem(BuildContext context,
+    {required String? supplierId,
+    required List<Map<String, dynamic>> customers,
+    String initialName = ''}) async {
+  final nameC = TextEditingController(text: initialName);
+  final qtyC = TextEditingController(text: '1');
+  String? custId;
+  String custName = '';
+  String? groupName; // null = «أصناف جديدة»
+  List<Map<String, dynamic>> groupRows = [];
+  try {
+    groupRows = [
+      for (final g in _rows(await supabase.rpc('purchases_groups')))
+        {'x_id': '${g['g_name']}', 'x_name': '${g['g_name']}', 'x_code': '${g['g_no'] ?? ''}'}
+    ];
+  } catch (_) {}
+  if (!context.mounted) return false;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('إضافة صنف جديد للدفتر',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: nameC,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'اسم الصنف'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: qtyC,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'الكمية'),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.folder_outlined, size: 18),
+                  label: Text(groupName ?? 'المجموعة: أصناف جديدة (اضغط للتغيير)'),
+                  onPressed: () async {
+                    final r = await _pickParty(ctx,
+                        title: 'ربط الصنف بمجموعة',
+                        rows: groupRows,
+                        clearLabel: groupName == null
+                            ? null
+                            : 'بدون مجموعة (أصناف جديدة)');
+                    if (r == null) return;
+                    setS(() => groupName =
+                        r['clear'] == true ? null : '${r['x_name']}');
+                  },
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.person_outline, size: 18),
+                  label: Text(custId == null ? 'ربط بعميل (اختياري)' : custName),
+                  onPressed: () async {
+                    final r = await _pickParty(ctx,
+                        title: 'ربط الصنف بعميل',
+                        rows: customers,
+                        clearLabel: custId == null ? null : 'إزالة العميل');
+                    if (r == null) return;
+                    setS(() {
+                      if (r['clear'] == true) {
+                        custId = null;
+                        custName = '';
+                      } else {
+                        custId = '${r['x_id']}';
+                        custName = '${r['x_name']}';
+                      }
+                    });
+                  },
+                ),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('إضافة')),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (ok != true) return false;
+  final name = nameC.text.trim();
+  final q = num.tryParse(qtyC.text.replaceAll(',', '').trim());
+  if (name.isEmpty || q == null || q <= 0) {
+    if (context.mounted) toastOf(context, 'اكتب اسم الصنف وكمية صحيحة', error: true);
+    return false;
+  }
+  try {
+    await supabase.rpc('purchase_line_add_custom', params: {
+      'p_supplier': supplierId,
+      'p_name': name,
+      'p_qty': q,
+      'p_customer': custId,
+      'p_group': groupName,
+    });
+    if (context.mounted) toastOf(context, 'أُضيف «$name» إلى الدفتر');
+    return true;
+  } catch (e) {
+    if (context.mounted) toastOf(context, arabicError(e), error: true);
+    return false;
+  }
+}
+
 class _PartySheet extends StatefulWidget {
   final String title;
   final List<Map<String, dynamic>> rows;
@@ -777,7 +896,26 @@ class _OrdersTabState extends State<_OrdersTab>
             : (_err != null && _items.isEmpty)
                 ? Center(child: Text(arabicError(_err!)))
                 : display.isEmpty
-                    ? const Center(child: Text('لا توجد أصناف مطابقة'))
+                    ? Center(
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                            const Text('لا توجد أصناف مطابقة'),
+                            if (can('purchases_edit')) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.add),
+                                label: const Text('إضافة صنف غير موجود للدفتر'),
+                                onPressed: () async {
+                                  final done = await _addCustomItem(context,
+                                      supplierId: _sup,
+                                      customers: _customers,
+                                      initialName: _q.text.trim());
+                                  if (done) await _loadDrafts();
+                                },
+                              ),
+                            ],
+                          ]))
                     : Scrollbar(
                         controller: _scroll,
                         interactive: true,
@@ -1591,6 +1729,7 @@ class _OrderPageState extends State<_OrderPage> {
   bool _loading = true;
   bool _busy = false;
   bool _showFound = false;
+  String _search = '';
   Object? _err;
 
   String get _id => '${widget.order['o_id']}';
@@ -1744,8 +1883,10 @@ class _OrderPageState extends State<_OrderPage> {
 
   Future<void> _deleteOrder() async {
     final ok = await confirmDialog(context,
-        title: 'حذف المسودة',
-        message: 'حذف المسودة بكل أصنافها؟',
+        title: _status == 'draft' ? 'حذف المسودة' : 'حذف الطلبية',
+        message: _status == 'draft'
+            ? 'حذف المسودة بكل أصنافها؟'
+            : 'حذف هذه الطلبية ${_status == 'sent' ? 'المُرسلة' : 'المغلقة'} نهائيًا بكل أصنافها؟',
         confirmText: 'حذف',
         confirmColor: const Color(0xFFDC2626));
     if (!ok) return;
@@ -1966,8 +2107,19 @@ class _OrderPageState extends State<_OrderPage> {
     String? last;
     final hideFound = _status == 'sent' && !_showFound;
     final foundCount = _lines.where((l) => l['l_found'] == true).length;
+    final words = _search
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
     for (final l in _lines) {
       if (hideFound && l['l_found'] == true) continue;
+      if (words.isNotEmpty) {
+        final hay =
+            '${l['l_name']} ${l['l_item_no']} ${l['l_customer'] ?? ''} ${l['l_group'] ?? ''}'
+                .toLowerCase();
+        if (!words.every(hay.contains)) continue;
+      }
       final g = ('${l['l_group'] ?? ''}').trim().isEmpty ? _noGroup : '${l['l_group']}';
       if (g != last) {
         display.add(g);
@@ -1996,7 +2148,18 @@ class _OrderPageState extends State<_OrderPage> {
                 onPressed: _busy ? null : _share),
           if (_status == 'draft' && _edit)
             IconButton(
-                tooltip: 'حذف المسودة',
+                tooltip: 'إضافة صنف غير موجود في القائمة',
+                icon: const Icon(Icons.playlist_add),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        final done = await _addCustomItem(context,
+                            supplierId: _supId, customers: _customers);
+                        if (done) await _load();
+                      }),
+          if (_edit)
+            IconButton(
+                tooltip: _status == 'draft' ? 'حذف المسودة' : 'حذف الطلبية',
                 icon: const Icon(Icons.delete_outline),
                 onPressed: _deleteOrder),
         ],
@@ -2015,6 +2178,24 @@ class _OrderPageState extends State<_OrderPage> {
                         '${_status == 'draft' && _edit ? ' • اسحب يمينًا: حذف • يسارًا: نقل لمورد آخر' : ''}',
                         style: const TextStyle(
                             fontSize: 12.5, color: Color(0xFF6B7280))),
+                    if (_lines.length > 6 || _search.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: TextField(
+                          onChanged: (v) => setState(() => _search = v.trim()),
+                          decoration: InputDecoration(
+                            hintText: 'بحث في هذه الطلبية (اسم الصنف أو العميل)',
+                            prefixIcon: const Icon(Icons.search),
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFE5E7EB))),
+                          ),
+                        ),
+                      ),
                     if (_status == 'sent' && foundCount > 0)
                       Align(
                         alignment: AlignmentDirectional.centerStart,
