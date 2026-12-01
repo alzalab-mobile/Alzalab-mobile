@@ -6,6 +6,7 @@ import 'update_service.dart';
 
 import 'app_state.dart';
 import 'brand.dart';
+import 'employees_hub.dart';
 import 'expenses_home.dart';
 import 'logo_data.dart';
 import 'phones_cash_page.dart';
@@ -44,9 +45,15 @@ const _returns = _Module(
   enabled: true,
 );
 
+const _staffMod = _Module(
+  'إدارة الموظفين',
+  'المستخدمون والرواتب والقيود وجدولة السلف',
+  Icons.groups_2_outlined,
+  enabled: true,
+);
+
 const _soon = <_Module>[
   _Module('إدارة المشتريات', 'طلبات الموردين', Icons.shopping_cart_outlined),
-  _Module('مهام وتوجيهات', 'قيد التجهيز', Icons.assignment_outlined),
   _Module('إدارة المخازن', 'الجرد والأصناف', Icons.inventory_2_outlined),
   _Module('إدارة الصيانة', 'استلام وتسليم الأجهزة', Icons.settings_outlined),
 ];
@@ -118,7 +125,7 @@ class ModulesHome extends StatelessWidget {
                     border: Border.all(color: const Color(0xFFF1F2F4)),
                   ),
                   child: Text(
-                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0)} مفعّل من ${_soon.length + 3}',
+                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0) + (canOpenEmployeesHub() ? 1 : 0)} مفعّل من ${_soon.length + 4}',
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -167,6 +174,18 @@ class ModulesHome extends StatelessWidget {
                     ),
                 ],
               )),
+              const SizedBox(height: 12),
+            ],
+            if (canOpenEmployeesHub()) ...[
+              _activeCard(
+                context,
+                _staffMod,
+                () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => EmployeesHubPage(role: role)));
+                  notifyChanged();
+                },
+              ),
               const SizedBox(height: 12),
             ],
             GridView.count(
