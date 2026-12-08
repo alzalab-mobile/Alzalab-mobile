@@ -19,18 +19,23 @@ Future<int> runStaffSchedule() async {
   _lastSchedRun = now;
   try {
     final r = await supabase.rpc('staff_schedule_run');
+<<<<<<< HEAD
     var n = (r as num?)?.toInt() ?? 0;
     try {
       final p = await supabase.rpc('staff_salary_proof_run');
       n += (p as num?)?.toInt() ?? 0;
     } catch (_) {}
     return n;
+=======
+    return (r as num?)?.toInt() ?? 0;
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   } catch (_) {
     _lastSchedRun = null;
     return 0;
   }
 }
 
+<<<<<<< HEAD
 String _latin(String x) {
   const ar = '٠١٢٣٤٥٦٧٨٩';
   for (var i = 0; i < ar.length; i++) {
@@ -39,6 +44,8 @@ String _latin(String x) {
   return x;
 }
 
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 List<Map<String, dynamic>> _rows(dynamic res) =>
     [for (final r in (res as List)) Map<String, dynamic>.from(r as Map)];
 
@@ -66,7 +73,11 @@ class StaffSchedulePage extends StatelessWidget {
           backgroundColor: brandDark,
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: Colors.white),
+<<<<<<< HEAD
           title: const Text('الرواتب والسلف',
+=======
+          title: const Text('جدولة الرواتب والسلف',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
               style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -94,7 +105,10 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
   bool _loading = true;
   Object? _err;
   final Set<String> _busy = {};
+<<<<<<< HEAD
   String _q = '';
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 
   bool get _canManage => can('salaries_manage');
 
@@ -106,6 +120,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
 
   Future<void> _load() async {
     try {
+<<<<<<< HEAD
       final plans = _rows(await supabase.rpc('staff_plan_list'));
       final now = DateTime.now();
       final sal = _rows(await supabase.rpc('salary_list', params: {
@@ -128,6 +143,9 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
       }
       merged.addAll(byId.values);
       _plans = merged;
+=======
+      _plans = _rows(await supabase.rpc('staff_plan_list'));
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       final i = _rows(await supabase.rpc('staff_sched_info'));
       _start = i.isEmpty ? null : DateTime.tryParse('${i.first['i_start']}');
       _err = null;
@@ -185,6 +203,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
 
   Future<void> _postNow(Map<String, dynamic> p) async {
     final amt = toNum(p['p_next_amt']);
+<<<<<<< HEAD
     final remaining = toNum(p['p_remaining'] ?? 0);
     final c = TextEditingController(text: '$amt');
     final ok = await showDialog<bool>(
@@ -240,6 +259,21 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
     try {
       await supabase.rpc('staff_advance_post_next',
           params: {'p_emp': id, 'p_amount': v == amt ? null : v});
+=======
+    final ok = await confirmDialog(
+      context,
+      title: 'إنزال قسط الآن • ${p['p_name']}',
+      message:
+          'سيُنزَّل القسط القادم (${formatAmount(amt)} ر.ي) في حساب الموظف الآن، '
+          'ولن يُنزَّل مرة أخرى في موعده.',
+      confirmText: 'إنزال الآن',
+    );
+    if (!ok) return;
+    final id = '${p['p_id']}';
+    setState(() => _busy.add(id));
+    try {
+      await supabase.rpc('staff_advance_post_next', params: {'p_emp': id});
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       if (mounted) toastOf(context, 'تم إنزال القسط');
       appRefresh.value++;
       await _load();
@@ -249,6 +283,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
     if (mounted) setState(() => _busy.remove(id));
   }
 
+<<<<<<< HEAD
   Future<void> _emergency(Map<String, dynamic> p) async {
     final remaining = toNum(p['p_remaining'] ?? 0);
     if (remaining <= 0) {
@@ -360,6 +395,10 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
   Future<void> _editPlan(Map<String, dynamic> p) async {
     final sal0 = p['p_salary'] == null ? null : toNum(p['p_salary']);
     final salC = TextEditingController(text: sal0 == null ? '' : '$sal0');
+=======
+  Future<void> _editPlan(Map<String, dynamic> p) async {
+    final sal = p['p_salary'] == null ? null : toNum(p['p_salary']);
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     var n = (p['p_n'] as num?)?.toInt() ?? 1;
     var days = [for (final d in (p['p_days'] as List? ?? [0])) (d as num).toInt()];
     if (days.length != n) days = _defaultDays(n);
@@ -368,6 +407,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: StatefulBuilder(builder: (ctx, setS) {
+<<<<<<< HEAD
           final sal = num.tryParse(salC.text.replaceAll(',', '').trim());
           num base = sal == null ? 0 : (sal / n).floorToDouble();
           return AlertDialog(
@@ -385,6 +425,14 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                       border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 10),
+=======
+          num base = sal == null ? 0 : (sal / n).floorToDouble();
+          return AlertDialog(
+            title: Text('خطة ${p['p_name']}',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
                 Row(children: [
                   const Expanded(child: Text('عدد الأقساط في الشهر')),
                   IconButton(
@@ -407,11 +455,25 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                           : null,
                       icon: const Icon(Icons.add_circle_outline)),
                 ]),
+<<<<<<< HEAD
                 if (sal != null && sal > 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Text(
                         'كل قسط ${formatAmount(base)} ر.ي'
+=======
+                if (sal == null)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: Text('لم يُحدَّد راتب لهذا الموظف بعد (من صفحة الرواتب).',
+                        style: TextStyle(fontSize: 12, color: Color(0xFFB91C1C))),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                        'الراتب ${formatAmount(sal)} ر.ي ← كل قسط ${formatAmount(base)} ر.ي'
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
                         '${n > 1 ? ' (والأخير ${formatAmount(sal - base * (n - 1))})' : ''}',
                         style: const TextStyle(
                             fontSize: 12, color: Color(0xFF6B7280))),
@@ -443,6 +505,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
       ),
     );
     if (res == null) return;
+<<<<<<< HEAD
     final newSal = num.tryParse(salC.text.replaceAll(',', '').trim());
     if (salC.text.trim().isNotEmpty && (newSal == null || newSal < 0)) {
       if (mounted) toastOf(context, 'مبلغ الراتب غير صالح', error: true);
@@ -458,13 +521,20 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
           'p_amount': newSal,
         });
       }
+=======
+    try {
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       await supabase.rpc('staff_plan_set', params: {
         'p_emp': p['p_id'],
         'p_n': res.first,
         'p_days': res.sublist(1),
       });
+<<<<<<< HEAD
       if (mounted) toastOf(context, 'تم الحفظ');
       appRefresh.value++;
+=======
+      if (mounted) toastOf(context, 'تم حفظ الخطة');
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       await _load();
     } catch (e) {
       if (mounted) toastOf(context, arabicError(e), error: true);
@@ -509,6 +579,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                 onPressed: _toggleStart, child: Text(on ? 'إيقاف' : 'تفعيل')),
         ]),
       ),
+<<<<<<< HEAD
       const SizedBox(height: 8),
       _summaryStrip(),
       const SizedBox(height: 8),
@@ -562,19 +633,37 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
     );
   }
 
+=======
+      const Padding(
+        padding: EdgeInsets.fromLTRB(2, 8, 2, 8),
+        child: Text(
+            'الموظف بدون خطة يُنزَّل راتبه كاملاً آخر يوم من الشهر. '
+            'ولتقسيمه إلى سلف حدّد عدد الأقساط ومواعيدها. الراتب الشهري من صفحة «الرواتب».',
+            style: TextStyle(fontSize: 12, color: Color(0xFF6B7280), height: 1.5)),
+      ),
+      if (_plans.isEmpty) emptyNote('لا يوجد موظفون'),
+      for (final p in _plans) _planCard(p),
+    ]);
+  }
+
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   Widget _planCard(Map<String, dynamic> p) {
     final sal = p['p_salary'] == null ? null : toNum(p['p_salary']);
     final n = (p['p_n'] as num?)?.toInt() ?? 1;
     final days = [for (final d in (p['p_days'] as List? ?? [0])) (d as num).toInt()];
     final posted = (p['p_posted'] as num?)?.toInt() ?? 0;
+<<<<<<< HEAD
     final emergN = (p['p_emerg_n'] as num?)?.toInt() ?? 0;
     final emergAmt = toNum(p['p_emerg_amt'] ?? 0);
     final remaining = toNum(p['p_remaining'] ?? 0);
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     final nextDate = p['p_next_date'] == null
         ? null
         : DateTime.tryParse('${p['p_next_date']}');
     final id = '${p['p_id']}';
     final busy = _busy.contains(id);
+<<<<<<< HEAD
     final avail = toNum(p['s_avail'] ?? 0);
     final debit = toNum(p['s_debit'] ?? 0);
     final carry = toNum(p['s_carry'] ?? 0);
@@ -593,6 +682,8 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                     color: c ?? brandDark)),
           ]),
         );
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     return Card(
       elevation: 0,
       color: Colors.white,
@@ -602,6 +693,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(
+<<<<<<< HEAD
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${p['p_name']}',
                     style: const TextStyle(
@@ -668,10 +760,37 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
           ],
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 6, children: [
+=======
+              child: Text('${p['p_name']}',
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w900)),
+            ),
+            Text(roleNames[p['p_role']] ?? '${p['p_role']}',
+                style: const TextStyle(fontSize: 11.5, color: Color(0xFF8A93A0))),
+          ]),
+          const SizedBox(height: 6),
+          if (sal == null)
+            const Text('لا يوجد راتب محدد (لن تُنزَّل أقساط)',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFFB91C1C)))
+          else ...[
+            Text(
+                'الراتب ${formatAmount(sal)} ر.ي • $n ${n == 1 ? 'قسط' : 'أقساط'}: '
+                '${days.map(_dayLabel).join('، ')}',
+                style: const TextStyle(fontSize: 12.5)),
+            const SizedBox(height: 4),
+            Text(
+                'هذا الشهر: نُزِّل $posted من $n'
+                '${nextDate == null ? '' : ' • القادم ${formatDateOnly(nextDate)} (${formatAmount(toNum(p['p_next_amt']))} ر.ي)'}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+          ],
+          const SizedBox(height: 8),
+          Row(children: [
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
             if (_canManage)
               OutlinedButton.icon(
                 onPressed: () => _editPlan(p),
                 icon: const Icon(Icons.tune, size: 18),
+<<<<<<< HEAD
                 label: const Text('الراتب والخطة'),
               ),
             if (sal != null && !busy)
@@ -690,6 +809,11 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                 icon: const Icon(Icons.undo, size: 18),
                 label: const Text('تراجع'),
               ),
+=======
+                label: const Text('الخطة'),
+              ),
+            const SizedBox(width: 8),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
             if (sal != null && nextDate != null)
               busy
                   ? const SizedBox(
@@ -704,6 +828,7 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                       label: const Text('إنزال الآن'),
                     ),
           ]),
+<<<<<<< HEAD
           if (sal != null)
             Theme(
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -725,6 +850,8 @@ class _StaffScheduleBodyState extends State<StaffScheduleBody> {
                 ],
               ),
             ),
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
         ]),
       ),
     );

@@ -51,9 +51,12 @@ class _SummaryCardState extends State<SummaryCard>
   void initState() {
     super.initState();
     appRefresh.addListener(_reload);
+<<<<<<< HEAD
     WidgetsBinding.instance.addObserver(this);
     // تحديث دوري صامت: لتظهر عمليات الآخرين على حسابك دون إعادة فتح التطبيق
     _timer = Timer.periodic(const Duration(seconds: 40), (_) => _silent());
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     runStaffSchedule().then((n) {
       if (n > 0) appRefresh.value++;
     });

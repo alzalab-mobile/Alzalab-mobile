@@ -116,7 +116,10 @@ const _entryNames = {
   'journal_debit': 'قيد مدين',
   'journal_credit': 'قيد دائن',
   'salary_part': 'دفعة راتب',
+<<<<<<< HEAD
   'salary_proof': 'إثبات راتب',
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 };
 
 Widget ledgerTile(Map<String, dynamic> r) {
@@ -647,8 +650,12 @@ class CashStatementTab extends StatefulWidget {
 
 class _CashStatementTabState extends State<CashStatementTab> {
   late Future<List<_CashItem>> _future = _fetch();
+<<<<<<< HEAD
   Period _period = const Period(PeriodKind.today);
   String _src = 'all'; // all | cash | periodic | other
+=======
+  Period _period = Period.month;
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   Map<String, dynamic>? _dayCode; // رمز عمليات الصندوق لليوم
 
   @override
@@ -677,13 +684,21 @@ class _CashStatementTabState extends State<CashStatementTab> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
+<<<<<<< HEAD
           title: const Text('رقم قيد عمليات الصندوق لليوم',
+=======
+          title: const Text('رمز عمليات الصندوق لليوم',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
           content: TextField(
             controller: c,
             autofocus: true,
             decoration: const InputDecoration(
+<<<<<<< HEAD
                 labelText: 'رقم القيد', hintText: 'رقم السند أو أي رمز للتوثيق'),
+=======
+                labelText: 'الرمز', hintText: 'رقم السند أو أي رمز للتوثيق'),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
           ),
           actions: [
             TextButton(
@@ -707,6 +722,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
     }
   }
 
+<<<<<<< HEAD
   /// رمز صغير (يسار مربع المعلومات): يفتح نافذة إدخال رقم القيد ويعود بعد الحفظ
   Widget _dayCodeButton() {
     final code = '${_dayCode?['c_code'] ?? ''}';
@@ -738,6 +754,47 @@ class _CashStatementTabState extends State<CashStatementTab> {
           ]),
         ),
       ),
+=======
+  Widget _dayCodeCard() {
+    final code = '${_dayCode?['c_code'] ?? ''}';
+    final has = code.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: brandGold),
+      ),
+      child: Row(children: [
+        const Icon(Icons.tag, color: brandGoldDark),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('رمز عمليات الصندوق لليوم',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+              Text(has ? code : 'لم يُحدَّد بعد',
+                  style: TextStyle(
+                      fontSize: has ? 20 : 14,
+                      fontWeight: FontWeight.w900,
+                      color: has ? brandDark : const Color(0xFF9CA3AF))),
+              if (has && '${_dayCode?['c_by'] ?? ''}'.isNotEmpty)
+                Text('بواسطة ${_dayCode!['c_by']}',
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFF8A93A0))),
+            ],
+          ),
+        ),
+        if (can('book_accounting'))
+          IconButton(
+            tooltip: has ? 'تعديل الرمز' : 'تحديد الرمز',
+            icon: Icon(has ? Icons.edit_outlined : Icons.add_circle_outline),
+            onPressed: _editCode,
+          ),
+      ]),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     );
   }
 
@@ -882,7 +939,11 @@ class _CashStatementTabState extends State<CashStatementTab> {
                         return shareStatementPdf(
                           title: 'كشف حساب الصندوق',
                           subtitle: 'الفترة: ${_period.label}'
+<<<<<<< HEAD
                               '${_period.kind == PeriodKind.today && '${_dayCode?['c_code'] ?? ''}'.isNotEmpty ? ' • رقم القيد: ${_dayCode!['c_code']}' : ''}',
+=======
+                              '${_period.kind == PeriodKind.today && '${_dayCode?['c_code'] ?? ''}'.isNotEmpty ? ' • رمز اليوم: ${_dayCode!['c_code']}' : ''}',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
                           summary: [
                             MapEntry('إجمالي المصروف',
                                 '${formatAmount(emp + gen)} ر.ي'),
@@ -931,6 +992,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
               PeriodBar(
                   value: _period,
                   onChanged: (p) => setState(() => _period = p)),
+              if (_period.kind == PeriodKind.today) _dayCodeCard(),
               const SizedBox(height: 10),
               darkCard([
                 Row(children: [

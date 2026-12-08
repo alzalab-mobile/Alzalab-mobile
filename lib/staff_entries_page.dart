@@ -7,6 +7,7 @@ import 'main.dart' show supabase, roleNames;
 import 'ops_actions.dart';
 import 'pdf_export.dart';
 import 'period_filter.dart';
+import 'staff_schedule_page.dart';
 import 'utils.dart';
 
 /// قيود الموظفين: إضافي (دائن) • خصم (مدين) • قسط سلفة (دائن).
@@ -17,28 +18,41 @@ const _kindNames = <String, String>{
   'penalty': 'خصم',
   'installment': 'قسط سلفة',
   'journal': 'قيد',
+<<<<<<< HEAD
   'voucher': 'سند صرف',
   'journal_debit': 'قيد مدين',
   'journal_credit': 'قيد دائن',
   'salary_part': 'دفعة راتب',
   'salary_proof': 'إثبات راتب',
+=======
+  'journal_debit': 'قيد مدين',
+  'journal_credit': 'قيد دائن',
+  'salary_part': 'دفعة راتب',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 };
 const _kindColors = <String, Color>{
   'bonus': Color(0xFF16A34A),
   'penalty': Color(0xFFDC2626),
   'installment': Color(0xFF2563EB),
   'journal': Color(0xFF7C3AED),
+<<<<<<< HEAD
   'voucher': Color(0xFFB45309),
   'journal_debit': Color(0xFFDC2626),
   'journal_credit': Color(0xFF16A34A),
   'salary_part': Color(0xFF0E7490),
   'salary_proof': Color(0xFFDC2626),
+=======
+  'journal_debit': Color(0xFFDC2626),
+  'journal_credit': Color(0xFF16A34A),
+  'salary_part': Color(0xFF0E7490),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 };
 const _kindIcons = <String, IconData>{
   'bonus': Icons.add_circle_outline,
   'penalty': Icons.remove_circle_outline,
   'installment': Icons.payments_outlined,
   'journal': Icons.account_balance_outlined,
+<<<<<<< HEAD
   'voucher': Icons.request_quote_outlined,
   'journal_debit': Icons.remove_circle_outline,
   'journal_credit': Icons.add_circle_outline,
@@ -132,7 +146,17 @@ const _editable = {
   'installment',
   'journal_debit',
   'journal_credit'
+=======
+  'journal_debit': Icons.remove_circle_outline,
+  'journal_credit': Icons.add_circle_outline,
+  'salary_part': Icons.savings_outlined,
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 };
+
+/// الأنواع التي يؤكَّد قيدها في النظام المحاسبي (✓ من أمين الصندوق)
+const _bookable = {'bonus', 'penalty', 'journal_debit', 'journal_credit'};
+/// الأنواع القابلة للتعديل من نموذج القيد القديم
+const _editable = {'bonus', 'penalty', 'installment'};
 
 List<Map<String, dynamic>> _rows(dynamic res) =>
     [for (final r in (res as List)) Map<String, dynamic>.from(r as Map)];
@@ -169,6 +193,7 @@ Widget _kindPill(String k) {
   );
 }
 
+<<<<<<< HEAD
 /// صفحة «قيود الموظفين» (تُفتح من إدارة الموظفين أو من القيود غير المقيدة)
 class StaffEntriesPage extends StatelessWidget {
   final Map<String, dynamic>? initialEmp;
@@ -182,6 +207,11 @@ class StaffEntriesPage extends StatelessWidget {
     this.initialPeriod,
     this.highlightEntryId,
   });
+=======
+/// صفحة «قيود الموظفين» (تُفتح من إدارة الموظفين)
+class StaffEntriesPage extends StatelessWidget {
+  const StaffEntriesPage({super.key});
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -198,12 +228,16 @@ class StaffEntriesPage extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                   color: Colors.white)),
         ),
+<<<<<<< HEAD
         body: StaffEntriesTab(
           initialEmp: initialEmp,
           initialBook: initialBook,
           initialPeriod: initialPeriod,
           highlightEntryId: highlightEntryId,
         ),
+=======
+        body: const StaffEntriesTab(),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       ),
     );
   }
@@ -231,6 +265,7 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
   String _jMode = 'optional'; // optional | periodic
   String _jSide = 'debit'; // debit | credit | transfer
   List<Map<String, dynamic>> _multi = []; // الموظفون المحدَّدون
+<<<<<<< HEAD
   bool _noCap = false; // القيد لا يؤثر على الرصيد المتاح
   bool _vGeneral = false; // سند الصرف إلى المصاريف العامة
   bool _vNotify = false; // توجيه لأمين الصندوق بالصرف (يصله إشعار)
@@ -291,6 +326,8 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
   final Map<String, TextEditingController> _perNote = {};
   bool _perLoading = false;
   bool _perLoaded = false;
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 
   bool get _isEdit => widget.edit != null;
 
@@ -677,6 +714,7 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
         initial: {for (final m in _multi) '${m['s_id']}'},
       ),
     );
+<<<<<<< HEAD
     if (r != null) {
       setState(() => _multi = r);
       _syncRows();
@@ -774,10 +812,42 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
       title: 'سند صرف',
       message: '$lines$dup\nالإجمالي: ${formatAmount(total)} ر.ي\n'
           '${_vGeneral ? 'يُخصم من الصندوق ويُسجَّل في المصاريف العامة.' : 'يُخصم من الصندوق فوراً، ويُسجَّل في حساب الموظف بعد تأكيده الاستلام، ويُحتسب من سقفه.'}',
+=======
+    if (r != null) setState(() => _multi = r);
+  }
+
+  Future<void> _saveJournal() async {
+    final amt = num.tryParse(_amount.text.replaceAll(',', '').trim());
+    final transfer = _jSide == 'transfer';
+    if (transfer && _emp == null) {
+      return toastOf(context, 'اختر الموظف المحوَّل منه', error: true);
+    }
+    if (_multi.isEmpty) {
+      return toastOf(context,
+          transfer ? 'اختر الموظف أو الموظفين المحوَّل إليهم' : 'اختر موظفاً واحداً على الأقل',
+          error: true);
+    }
+    if (amt == null || amt <= 0) {
+      return toastOf(context, 'أدخل مبلغاً صحيحاً أكبر من صفر', error: true);
+    }
+    if (_note.text.trim().isEmpty) {
+      return toastOf(context, 'اكتب البيان', error: true);
+    }
+    final names = _multi.map((m) => '${m['s_name']}').join('، ');
+    final side = _jSide == 'debit' ? 'مدين (عليه)' : 'دائن (له)';
+    final ok = await confirmDialog(
+      context,
+      title: transfer ? 'نقل بين الحسابات' : 'قيد $side',
+      message: transfer
+          ? 'من: ${_emp!['s_name']}\nإلى: $names\nلكل موظف: ${formatAmount(amt)} ر.ي'
+              '${_multi.length > 1 ? '\nإجمالي المخصوم من المحوَّل منه: ${formatAmount(amt * _multi.length)} ر.ي' : ''}'
+          : '$names\nالمبلغ لكل موظف: ${formatAmount(amt)} ر.ي',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       confirmText: 'تنفيذ',
     );
     if (!ok) return;
     setState(() => _busy = true);
+<<<<<<< HEAD
     final ds =
         '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
     try {
@@ -807,6 +877,32 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
         _rowAmt.clear();
         _rowNote.clear();
         _amtEdited.clear();
+=======
+    try {
+      final ds =
+          '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
+      if (transfer) {
+        await supabase.rpc('staff_transfer', params: {
+          'p_from': _emp!['s_id'],
+          'p_to': [for (final m in _multi) m['s_id']],
+          'p_amount': amt,
+          'p_note': _note.text.trim(),
+          'p_date': ds,
+        });
+      } else {
+        await supabase.rpc('staff_journal_add', params: {
+          'p_emps': [for (final m in _multi) m['s_id']],
+          'p_side': _jSide,
+          'p_amount': amt,
+          'p_note': _note.text.trim(),
+          'p_date': ds,
+        });
+      }
+      if (!mounted) return;
+      toastOf(context, 'تم تسجيل القيد');
+      appRefresh.value++;
+      setState(() {
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
         _amount.clear();
         _note.clear();
         _multi = [];
@@ -820,6 +916,7 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
     }
   }
 
+<<<<<<< HEAD
   Future<void> _saveMulti() async {
     if (_kind == 'voucher') return _saveVoucher();
     final journal = _kind == 'journal';
@@ -950,6 +1047,8 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
     }
   }
 
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   Future<void> _pickDate() async {
     final d = await pickDayQuick(
       context: context,
@@ -961,7 +1060,11 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
   }
 
   Future<void> _save() async {
+<<<<<<< HEAD
     if (!_isEdit) return _saveMulti();
+=======
+    if (_kind == 'journal') return _saveJournal();
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     final amt = num.tryParse(_amount.text.replaceAll(',', '').trim());
     if (_emp == null) return toastOf(context, 'اختر الموظف', error: true);
     if (amt == null || amt <= 0) {
@@ -1052,12 +1155,15 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
         return 'يُسجَّل دائناً (له): يزيد رصيد الموظف.';
       case 'penalty':
         return 'تأخير أو غياب أو عقوبة. يُسجَّل مديناً (عليه) ولا يمس الصندوق.';
+<<<<<<< HEAD
       case 'voucher':
         return 'صرف مباشر من الصندوق ضمن سقف الموظف؛ يكفي أن يؤكد الموظف الاستلام. يمكنك تحديد التاريخ وعدة موظفين، أو الصرف إلى المصاريف العامة.';
       case 'journal_debit':
         return 'قيد مدين (عليه): يخصم من رصيد الموظف ولا يمس الصندوق.';
       case 'journal_credit':
         return 'قيد دائن (له): يزيد رصيد الموظف ولا يمس الصندوق.';
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       case 'journal':
         return 'قيد محاسبي في حساب الموظف: مدين أو دائن (مثل رصيد سابق) أو نقل بين الحسابات. لا يمس الصندوق.';
       default:
@@ -1090,30 +1196,42 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
             _kindChip('bonus'),
             const SizedBox(width: 8),
             _kindChip('penalty'),
+<<<<<<< HEAD
             ],
             // «قسط سلفة» اليدوي أُخفي عند الإضافة (الأقساط من جدول الرواتب)؛ يبقى للتعديل فقط
             if (_isEdit && _kind == 'installment') ...[
               const SizedBox(width: 8),
               _kindChip('installment'),
             ],
+=======
+            const SizedBox(width: 8),
+            _kindChip('installment'),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
             if (!_isEdit && can('entries_journal')) ...[
               const SizedBox(width: 8),
               _kindChip('journal'),
             ],
+<<<<<<< HEAD
             if (!_isEdit && can('entries_voucher')) ...[
               const SizedBox(width: 8),
               _kindChip('voucher'),
             ],
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
           ]),
           const SizedBox(height: 8),
           Text(_hint,
               style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
           const SizedBox(height: 14),
+<<<<<<< HEAD
           if (_kind == 'journal')
             ..._journalForm()
           else if (!_isEdit)
             ..._multiBody(false)
           else ...[
+=======
+          if (_kind == 'journal') ..._journalForm() else ...[
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
           InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: _pickEmp,
@@ -1263,6 +1381,7 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
     );
   }
 
+<<<<<<< HEAD
   InputDecoration _fieldDec(String label, {String? hint}) => InputDecoration(
         labelText: label,
         hintText: hint,
@@ -1519,6 +1638,8 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
     );
   }
 
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   List<Widget> _journalForm() {
     const c = Color(0xFF7C3AED);
     final transfer = _jSide == 'transfer';
@@ -1528,6 +1649,7 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
             () => setState(() => _jMode = 'optional'),
             color: c),
         const SizedBox(width: 8),
+<<<<<<< HEAD
         _segBtn('قيد دوري (الرواتب)', _jMode == 'periodic', () {
           setState(() => _jMode = 'periodic');
           _loadPeriodic();
@@ -1536,6 +1658,15 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
       const SizedBox(height: 12),
       if (_jMode == 'periodic')
         _periodicBody()
+=======
+        _segBtn('قيد دوري (الرواتب)', _jMode == 'periodic',
+            () => setState(() => _jMode = 'periodic'),
+            color: c),
+      ]),
+      const SizedBox(height: 12),
+      if (_jMode == 'periodic')
+        const StaffScheduleBody()
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       else ...[
         Row(children: [
           _segBtn('مدين (عليه)', _jSide == 'debit',
@@ -1550,7 +1681,10 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
               () => setState(() {
                     _jSide = 'transfer';
                     _multi = [];
+<<<<<<< HEAD
                     _syncRows();
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
                   }),
               color: c),
         ]),
@@ -1584,7 +1718,72 @@ class _AddStaffEntryPageState extends State<AddStaffEntryPage> {
           _pickMulti();
         }),
         const SizedBox(height: 10),
+<<<<<<< HEAD
         ..._multiBody(true),
+=======
+        TextField(
+          controller: _amount,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: transfer ? 'المبلغ لكل موظف (ر.ي)' : 'المبلغ لكل موظف (ر.ي)',
+            border: const OutlineInputBorder(),
+            filled: true,
+            fillColor: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _note,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'البيان',
+            hintText: 'مثال: رصيد سابق • تسوية • نقل رصيد',
+            hintStyle: TextStyle(fontSize: 12, color: Color(0xFFB4BBC6)),
+            border: OutlineInputBorder(),
+            filled: true,
+            fillColor: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 10),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _pickDate,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: Row(children: [
+              const Icon(Icons.event_outlined, color: brandGoldDark),
+              const SizedBox(width: 10),
+              Text('التاريخ: ${formatDateOnly(_date)}',
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 18),
+        SizedBox(
+          height: 50,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: c, foregroundColor: Colors.white),
+            onPressed: _busy ? null : _save,
+            icon: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.check),
+            label: Text(transfer ? 'تنفيذ النقل' : 'تسجيل القيد',
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+          ),
+        ),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       ],
     ];
   }
@@ -1959,7 +2158,10 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
   List<Map<String, dynamic>> _people = [];
   Map<String, dynamic>? _emp;
   String? _kind;
+<<<<<<< HEAD
   String _sec = 'acct'; // acct | sys
+=======
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   String _book = 'all'; // all | open | done
   Period _period = Period.month;
   bool _loading = true;
@@ -2072,6 +2274,7 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
     }
   }
 
+<<<<<<< HEAD
   Widget _addButton() {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -2094,11 +2297,27 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
                     color: brandDark)),
           ],
         ),
+=======
+  Widget _bookFilter(String v, String label) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 6),
+      child: ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        selected: _book == v,
+        selectedColor: const Color(0xFF16A34A).withOpacity(0.25),
+        onSelected: (_) => setState(() => _book = v),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
       ),
     );
   }
 
+<<<<<<< HEAD
   Widget _bookFilter(String v, String label) {
+=======
+  Widget _kindFilter(String? k, String label) {
+    final sel = _kind == k;
+    final c = k == null ? brandGold : _kindColors[k]!;
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 6),
       child: ChoiceChip(
@@ -2129,9 +2348,17 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
     final base = [
       for (final e in _all)
         if ((_emp == null || '${e['e_emp_id']}' == '${_emp!['s_id']}') &&
+<<<<<<< HEAD
             (acct ? _acctKinds : _sysKinds).contains('${e['e_kind']}') &&
             (!acct ||
                 _book == 'all' ||
+=======
+            (_kind == null ||
+                e['e_kind'] == _kind ||
+                (_kind == 'journal' &&
+                    '${e['e_kind']}'.startsWith('journal'))) &&
+            (_book == 'all' ||
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
                 (_bookable.contains('${e['e_kind']}') &&
                     (_book == 'done') == (e['e_booked'] == true))) &&
             _period.contains(_day(e['e_date'])))
@@ -2256,6 +2483,7 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
                 ),
               ),
             ]),
+<<<<<<< HEAD
             if (acct) ...[
               const SizedBox(height: 8),
               SingleChildScrollView(
@@ -2267,6 +2495,29 @@ class _StaffEntriesTabState extends State<StaffEntriesTab> {
                 ]),
               ),
             ],
+=======
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                _kindFilter(null, 'الكل'),
+                _kindFilter('bonus', 'إضافي'),
+                _kindFilter('penalty', 'خصم'),
+                _kindFilter('installment', 'قسط سلفة'),
+                _kindFilter('journal', 'قيد'),
+                _kindFilter('salary_part', 'دفعة راتب'),
+              ]),
+            ),
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                _bookFilter('all', 'كل الحالات'),
+                _bookFilter('open', 'غير مقيَّد'),
+                _bookFilter('done', 'مقيَّد ✓'),
+              ]),
+            ),
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
             PeriodBar(value: _period, onChanged: (p) => setState(() => _period = p)),
             const SizedBox(height: 8),
             if (shown.isEmpty)

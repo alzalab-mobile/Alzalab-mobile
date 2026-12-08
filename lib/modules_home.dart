@@ -47,7 +47,11 @@ const _returns = _Module(
 
 const _staffMod = _Module(
   'إدارة الموظفين',
+<<<<<<< HEAD
   'المستخدمون والرواتب والقيود',
+=======
+  'المستخدمون والرواتب والقيود وجدولة السلف',
+>>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   Icons.groups_2_outlined,
   enabled: true,
 );
@@ -187,6 +191,18 @@ class ModulesHome extends StatelessWidget {
                     ),
                 ],
               )),
+              const SizedBox(height: 12),
+            ],
+            if (canOpenEmployeesHub()) ...[
+              _activeCard(
+                context,
+                _staffMod,
+                () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => EmployeesHubPage(role: role)));
+                  notifyChanged();
+                },
+              ),
               const SizedBox(height: 12),
             ],
             GridView.count(
