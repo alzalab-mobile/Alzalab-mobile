@@ -6,6 +6,7 @@ import 'update_service.dart';
 
 import 'app_state.dart';
 import 'brand.dart';
+import 'employees_hub.dart';
 import 'expenses_home.dart';
 import 'logo_data.dart';
 import 'phones_cash_page.dart';
@@ -44,9 +45,15 @@ const _returns = _Module(
   enabled: true,
 );
 
+const _staffMod = _Module(
+  'إدارة الموظفين',
+  'المستخدمون والرواتب والقيود',
+  Icons.groups_2_outlined,
+  enabled: true,
+);
+
 const _soon = <_Module>[
   _Module('إدارة المشتريات', 'طلبات الموردين', Icons.shopping_cart_outlined),
-  _Module('مهام وتوجيهات', 'قيد التجهيز', Icons.assignment_outlined),
   _Module('إدارة المخازن', 'الجرد والأصناف', Icons.inventory_2_outlined),
   _Module('إدارة الصيانة', 'استلام وتسليم الأجهزة', Icons.settings_outlined),
 ];
@@ -80,6 +87,12 @@ class ModulesHome extends StatelessWidget {
       notifyChanged();
       return;
     }
+    if (m.title == _staffMod.title && canOpenEmployeesHub()) {
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => EmployeesHubPage(role: role)));
+      notifyChanged();
+      return;
+    }
     _soonToast(context, m);
   }
 
@@ -93,7 +106,14 @@ class ModulesHome extends StatelessWidget {
     return UpdateGate(child: LayoutBuilder(
       builder: (context, c) {
         final columns = c.maxWidth > 900 ? 4 : (c.maxWidth > 600 ? 3 : 2);
-        return ListView(
+        return RefreshIndicator(
+          color: brandDark,
+          onRefresh: () async {
+            notifyChanged();
+            await Future<void>.delayed(const Duration(milliseconds: 900));
+          },
+          child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
             SummaryCard(role: role, name: name, roleLabel: roleLabel),
@@ -118,7 +138,7 @@ class ModulesHome extends StatelessWidget {
                     border: Border.all(color: const Color(0xFFF1F2F4)),
                   ),
                   child: Text(
-                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0)} مفعّل من ${_soon.length + 3}',
+                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0) + (canOpenEmployeesHub() ? 1 : 0)} مفعّل من ${_soon.length + 4}',
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -176,10 +196,13 @@ class ModulesHome extends StatelessWidget {
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               childAspectRatio: 1.4,
-              children: [for (final m in _soon) _soonCard(context, m)],
+              children: [
+                if (canOpenEmployeesHub()) _soonCard(context, _staffMod),
+                for (final m in _soon) _soonCard(context, m),
+              ],
             ),
           ],
-        );
+        ));
       },
     ));
   }
@@ -277,7 +300,7 @@ class ModulesHome extends StatelessWidget {
           () => _quickExpense(context),
           primary: true));
     }
-    if (can('returns_edit')) {
+    if (can('returns_create')) {
       items.add(_quickChip(Icons.assignment_return_outlined, 'تقرير مرتجع', () async {
         await openNewReturnReport(context);
         notifyChanged();
@@ -452,7 +475,8 @@ class ModulesHome extends StatelessWidget {
   }
 
   Widget _soonCard(BuildContext context, _Module m) {
-    final active = m.title == 'إدارة المشتريات' && can('purchases_view');
+    final active = (m.title == 'إدارة المشتريات' && can('purchases_view')) ||
+        (m.title == _staffMod.title && canOpenEmployeesHub());
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(20),

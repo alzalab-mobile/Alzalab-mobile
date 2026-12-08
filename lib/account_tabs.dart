@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'app_state.dart';
+import 'brand.dart';
 import 'main.dart' show supabase;
+import 'ops_actions.dart' show toastOf;
 import 'pdf_export.dart';
 import 'period_filter.dart';
 import 'utils.dart';
@@ -107,7 +109,15 @@ String acctBalText(num bal) {
       : 'له ${formatAmount(bal.abs())} ر.ي';
 }
 
-const _entryNames = {'bonus': 'إضافي', 'penalty': 'خصم', 'installment': 'قسط سلفة'};
+const _entryNames = {
+  'bonus': 'إضافي',
+  'penalty': 'خصم',
+  'installment': 'قسط سلفة',
+  'journal_debit': 'قيد مدين',
+  'journal_credit': 'قيد دائن',
+  'salary_part': 'دفعة راتب',
+  'salary_proof': 'إثبات راتب',
+};
 
 Widget ledgerTile(Map<String, dynamic> r) {
   if (r['_entry'] != null) {
@@ -204,21 +214,107 @@ Widget ledgerTile(Map<String, dynamic> r) {
   );
 }
 
-List<String> ledgerPdfRow(Map<String, dynamic> r) => [
-      formatDateTime(r['created_at'] as String?),
-      '${r['note'] ?? ''}',
-      r['_entry'] != null
+String _signed(num v) => v < 0 ? '-${formatAmount(-v)}' : formatAmount(v);
+
+/// صفوف كشف الحساب لملف PDF: التاريخ، النوع، البيان، مدين، دائن، الرصيد.
+/// الرصيد تراكمي (مدين − دائن) مرتّباً من الأقدم إلى الأحدث.
+List<List<String>> ledgerPdfRows(List<Map<String, dynamic>> rows,
+    {num opening = 0}) {
+  final sorted = [...rows]
+    ..sort((a, b) => '${a['created_at']}'.compareTo('${b['created_at']}'));
+  num bal = opening;
+  final out = <List<String>>[];
+  if (opening != 0) {
+    out.add(['', 'رصيد سابق', 'رصيد مرحَّل', '', '', _signed(bal)]);
+  }
+  for (final r in sorted) {
+    final a = toNum(r['amount']);
+    final isEntry = r['_entry'] != null;
+    final debit = isEntry ? r['_debit'] == true : true;
+    bal += debit ? a : -a;
+    out.add([
+      formatDateOnly(
+          DateTime.tryParse('${r['created_at']}')?.toLocal() ?? DateTime.now()),
+      isEntry
           ? (_entryNames['${r['_entry']}'] ?? 'قيد')
           : kindLabel({'kind': r['kind'] ?? 'cash', 'wallet': r['wallet']}),
-      r['_entry'] != null
-          ? '${r['_debit'] == true ? 'مدين' : 'دائن'} ${formatAmount(toNum(r['amount']))}'
-          : formatAmount(toNum(r['amount'])),
-    ];
+      '${r['note'] ?? ''}',
+      debit ? formatAmount(a) : '',
+      debit ? '' : formatAmount(a),
+      _signed(bal),
+    ]);
+  }
+  return out;
+}
 
-const ledgerPdfHeaders = ['التاريخ', 'البيان', 'النوع', 'المبلغ (ر.ي)'];
-const ledgerPdfFlex = <double>[2.2, 3, 2, 1.8];
+/// صف الإجماليات في نهاية جدول الكشف
+List<String> ledgerPdfTotals(List<Map<String, dynamic>> rows,
+    {num opening = 0}) {
+  num d = 0, c = 0;
+  for (final r in rows) {
+    final a = toNum(r['amount']);
+    final isEntry = r['_entry'] != null;
+    final debit = isEntry ? r['_debit'] == true : true;
+    if (debit) {
+      d += a;
+    } else {
+      c += a;
+    }
+  }
+  return ['', '', 'الإجمالي', formatAmount(d), formatAmount(c), _signed(opening + d - c)];
+}
+
+/// الرصيد النهائي للكشف (دائن − مدين): موجب = «لكم»
+num ledgerBalanceFor(List<Map<String, dynamic>> rows, {num opening = 0}) {
+  num d = 0, c = 0;
+  for (final r in rows) {
+    final a = toNum(r['amount']);
+    final isEntry = r['_entry'] != null;
+    final debit = isEntry ? r['_debit'] == true : true;
+    if (debit) {
+      d += a;
+    } else {
+      c += a;
+    }
+  }
+  return -(opening + d - c);
+}
+
+const ledgerPdfHeaders = ['التاريخ', 'النوع', 'البيان', 'مدين', 'دائن', 'الرصيد'];
+const ledgerPdfFlex = <double>[2.3, 1.7, 3, 1.4, 1.4, 1.6];
+const statementFooterNote =
+    'يعتبر هذا الكشف صحيحاً وموافقاً من قبلكم ما لم يصلنا أي اعتراض خطي خلال مدة أسبوع.';
 
 // ───────────────────────── كشف حسابي (السحبيات والرصيد) ─────────────────────────
+
+Widget _qCell(String label, String value, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: const TextStyle(fontSize: 10.5, color: Color(0xFF9CA3AF))),
+          const SizedBox(height: 1),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(value,
+                style: TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w800, color: color)),
+          ),
+        ],
+      ),
+    );
+
+Widget _qDivider() => Container(
+    width: 1,
+    height: 32,
+    margin: const EdgeInsets.symmetric(horizontal: 10),
+    color: const Color(0xFF2A3136));
+
+Widget _qSep() => const Padding(
+      padding: EdgeInsets.symmetric(vertical: 7),
+      child: Divider(height: 1, color: Color(0xFF2A3136)),
+    );
 
 class _MineData {
   final List<Map<String, dynamic>> ledger;
@@ -376,17 +472,18 @@ class _MyStatementTabState extends State<MyStatementTab> {
               : () => runExport(context, () {
                         return shareStatementPdf(
                           title: 'كشف حساب موظف',
-                          subtitle: '${widget.name} • الفترة: ${_period.label}',
-                          summary: [
-                            MapEntry('الموظف', widget.name),
-                            MapEntry('إجمالي الفترة',
-                                '${formatAmount(periodTotal)} ر.ي'),
-                            MapEntry('رصيد الحساب', acctBalText(acctBal)),
-                            MapEntry('عدد العمليات', '${rows.length}'),
-                          ],
+                          party: widget.name,
+                          subtitle: 'الفترة: ${_period.label}',
+                          summary: const [],
                           headers: ledgerPdfHeaders,
                           flex: ledgerPdfFlex,
-                          rows: [for (final r in rows) ledgerPdfRow(r)],
+                          rows: ledgerPdfRows(rows,
+                              opening: acctBal - (perDebit + periodTotal - perCredit)),
+                          totalsRow: ledgerPdfTotals(rows,
+                              opening: acctBal - (perDebit + periodTotal - perCredit)),
+                          balance: ledgerBalanceFor(rows,
+                              opening: acctBal - (perDebit + periodTotal - perCredit)),
+                          footerNote: statementFooterNote,
                           filename: 'account_statement_${fileStamp()}.pdf',
                         );
                   });
@@ -398,93 +495,98 @@ class _MyStatementTabState extends State<MyStatementTab> {
                 Row(
                   children: [
                     const Expanded(
-                      child: Text('الرصيد المتاح الآن',
-                          style: TextStyle(color: Color(0xFFB8BEC6))),
+                      child: Text('البيانات السريعة',
+                          style: TextStyle(color: Color(0xFFB8BEC6), fontSize: 12)),
                     ),
                     IconButton(
                       tooltip: _showBalance ? 'إخفاء' : 'إظهار',
                       visualDensity: VisualDensity.compact,
                       color: const Color(0xFFB8BEC6),
-                      icon: Icon(_showBalance
-                          ? Icons.visibility_off
-                          : Icons.visibility),
+                      icon: Icon(
+                          _showBalance ? Icons.visibility_off : Icons.visibility,
+                          size: 20),
                       onPressed: () =>
                           setState(() => _showBalance = !_showBalance),
                     ),
                   ],
                 ),
-                Text(
-                  !_showBalance
-                      ? '••••••'
-                      : (hasCap
-                          ? '${formatAmount(toNum(avail))} ر.ي'
-                          : 'بدون سقف'),
-                  style: TextStyle(
-                      color: _showBalance && low
-                          ? const Color(0xFFFCA5A5)
-                          : Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  !_showBalance
-                      ? 'اضغط على العين لإظهار الرصيد'
-                      : (al == null || al['monthly_cap'] == null
-                          ? 'حسابك بدون سقف'
-                          : 'السقف = رصيدك الدائن ${formatAmount(toNum(al['monthly_cap']))} ر.ي'
-                              ' • المسحوب ${formatAmount(toNum(al['used']))} ر.ي'),
-                  style:
-                      const TextStyle(color: Color(0xFFB8BEC6), fontSize: 12),
-                ),
-                const SizedBox(height: 16),
                 Row(children: [
-                  statBox('سحبياتي هذا الشهر', '${formatAmount(month)} ر.ي'),
-                  statBox('إجمالي سحبياتي', '${formatAmount(total)} ر.ي'),
+                  _qCell(
+                      'الرصيد المتاح من السلفة',
+                      !_showBalance
+                          ? '••••••'
+                          : (hasCap
+                              ? formatAmount(toNum(avail))
+                              : 'بدون سقف'),
+                      _showBalance && low
+                          ? const Color(0xFFFCA5A5)
+                          : Colors.white),
+                  _qDivider(),
+                  _qCell(
+                      'المسحوب من السقف',
+                      !_showBalance
+                          ? '••••••'
+                          : (al == null || al['monthly_cap'] == null
+                              ? '—'
+                              : formatAmount(toNum(al['used']))),
+                      Colors.white),
+                ]),
+                _qSep(),
+                Row(children: [
+                  _qCell('سحبياتي هذا الشهر', formatAmount(month), brandGold),
+                  _qDivider(),
+                  _qCell('إجمالي سحبياتي', formatAmount(total), Colors.white),
                 ]),
                 if (d.entries.isNotEmpty) ...[
-                  const SizedBox(height: 12),
+                  _qSep(),
                   Row(children: [
-                    statBox('رصيد الحساب', acctBalText(acctBal),
-                        color: acctBal > 0
+                    _qCell(
+                        'رصيد الحساب',
+                        acctBalText(acctBal),
+                        acctBal > 0
                             ? const Color(0xFFFCA5A5)
                             : (acctBal < 0
                                 ? const Color(0xFF86EFAC)
                                 : Colors.white)),
+                    _qDivider(),
+                    _qCell('طلبات قيد التنفيذ', formatAmount(d.inProgress),
+                        const Color(0xFFFCD34D)),
+                  ]),
+                ] else ...[
+                  _qSep(),
+                  Row(children: [
+                    _qCell('طلبات قيد التنفيذ', formatAmount(d.inProgress),
+                        const Color(0xFFFCD34D)),
                   ]),
                 ],
                 if (d.salary != null) ...[
-                  const SizedBox(height: 12),
+                  _qSep(),
                   Row(children: [
-                    statBox(
+                    _qCell(
                         'الراتب الإجمالي',
                         _showBalance
-                            ? '${formatAmount(toNum(d.salary!['o_salary']))} ر.ي'
-                            : '••••••'),
-                    statBox(
+                            ? formatAmount(toNum(d.salary!['o_salary']))
+                            : '••••••',
+                        Colors.white),
+                    _qDivider(),
+                    _qCell(
                         'المتاح من الراتب',
                         _showBalance
-                            ? '${formatAmount(toNum(d.salary!['o_avail']))} ر.ي'
+                            ? formatAmount(toNum(d.salary!['o_avail']))
                             : '••••••',
-                        color: _showBalance && toNum(d.salary!['o_avail']) <= 0
+                        _showBalance && toNum(d.salary!['o_avail']) <= 0
                             ? const Color(0xFFFCA5A5)
                             : const Color(0xFF86EFAC)),
                   ]),
                   if (_showBalance && toNum(d.salary!['o_carry']) > 0)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 4),
                       child: Text(
-                          'مرحَّل من الشهور السابقة: ${formatAmount(toNum(d.salary!['o_carry']))} ر.ي',
+                          'مرحَّل من الشهور السابقة: ${formatAmount(toNum(d.salary!['o_carry']))}',
                           style: const TextStyle(
-                              color: Color(0xFFFCD34D), fontSize: 12)),
+                              color: Color(0xFFFCD34D), fontSize: 11)),
                     ),
                 ],
-                const SizedBox(height: 12),
-                Row(children: [
-                  statBox('طلبات قيد التنفيذ',
-                      '${formatAmount(d.inProgress)} ر.ي',
-                      color: const Color(0xFFFCD34D)),
-                ]),
               ]),
               const SizedBox(height: 18),
               Row(
@@ -530,7 +632,10 @@ class _CashItem {
   final String sub;
   final num amount;
   final bool general;
-  _CashItem(this.at, this.title, this.sub, this.amount, this.general);
+  final String? id; // معرّف السجل العام (للحذف)
+  final bool periodic;
+  _CashItem(this.at, this.title, this.sub, this.amount, this.general,
+      {this.id, this.periodic = false});
 }
 
 class CashStatementTab extends StatefulWidget {
@@ -542,12 +647,98 @@ class CashStatementTab extends StatefulWidget {
 
 class _CashStatementTabState extends State<CashStatementTab> {
   late Future<List<_CashItem>> _future = _fetch();
-  Period _period = Period.month;
+  Period _period = const Period(PeriodKind.today);
+  String _src = 'all'; // all | cash | periodic | other
+  Map<String, dynamic>? _dayCode; // رمز عمليات الصندوق لليوم
 
   @override
   void initState() {
     super.initState();
     appRefresh.addListener(_reload);
+    _loadCode();
+  }
+
+  Future<void> _loadCode() async {
+    try {
+      final r = await supabase.rpc('cash_day_code_get');
+      _dayCode = (r is List && r.isNotEmpty)
+          ? Map<String, dynamic>.from(r.first as Map)
+          : null;
+    } catch (_) {
+      _dayCode = null;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editCode() async {
+    final c = TextEditingController(text: '${_dayCode?['c_code'] ?? ''}');
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('رقم قيد عمليات الصندوق لليوم',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: const InputDecoration(
+                labelText: 'رقم القيد', hintText: 'رقم السند أو أي رمز للتوثيق'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, c.text.trim()),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    if (v == null) return;
+    try {
+      await supabase.rpc('cash_day_code_set', params: {'p_code': v});
+      await _loadCode();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(arabicError(e))));
+      }
+    }
+  }
+
+  /// رمز صغير (يسار مربع المعلومات): يفتح نافذة إدخال رقم القيد ويعود بعد الحفظ
+  Widget _dayCodeButton() {
+    final code = '${_dayCode?['c_code'] ?? ''}';
+    final has = code.isNotEmpty;
+    final canEdit = can('book_accounting');
+    if (!has && !canEdit) return const SizedBox.shrink();
+    return Tooltip(
+      message: has ? 'رقم القيد: $code' : 'إدخال رقم القيد',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: canEdit ? _editCode : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: brandGold.withOpacity(has ? 0.18 : 0.08),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: brandGold, width: 1),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.tag, size: 18, color: brandGold),
+            if (has) ...[
+              const SizedBox(width: 4),
+              Text(code,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13)),
+            ],
+          ]),
+        ),
+      ),
+    );
   }
 
   @override
@@ -561,7 +752,8 @@ class _CashStatementTabState extends State<CashStatementTab> {
     final reqs = List<Map<String, dynamic>>.from(await supabase
         .from('expense_requests')
         .select()
-        .inFilter('kind', ['cash', 'deposit'])
+        // الإيداعات (محافظ إلكترونية) لا تخرج من الصندوق النقدي فلا تدخل في كشفه
+        .eq('kind', 'cash')
         .inFilter('status', ['disbursed', 'confirmed'])
         .order('disbursed_at', ascending: false)
         .limit(500));
@@ -585,9 +777,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
       items.add(_CashItem(
         at,
         '${r['reason']}',
-        r['kind'] == 'deposit'
-            ? 'إيداع ${r['wallet'] ?? ''} إلى $who'
-            : 'صرف إلى $who',
+        'صرف إلى $who',
         toNum(r['amount']),
         false,
       ));
@@ -596,11 +786,58 @@ class _CashStatementTabState extends State<CashStatementTab> {
       final at = DateTime.tryParse('${g['created_at']}')?.toLocal();
       if (at == null) continue;
       final who = g['requester_id'] == null ? '' : ' • ${names[g['requester_id']] ?? ''}';
+      final note = '${g['note'] ?? 'مصروف عام'}';
+      final per = note.startsWith('مصروف دوري');
+      final whoName =
+          g['requester_id'] == null ? '' : '${names[g['requester_id']] ?? ''}';
+      // الدوري: اسم صاحب الحساب مباشرة (عبارة «مصروف دوري» موجودة في العنوان)
       items.add(_CashItem(
-          at, '${g['note'] ?? 'مصروف عام'}', 'مصروف عام$who', toNum(g['amount']), true));
+          at,
+          note,
+          per ? (whoName.isEmpty ? 'مصروف دوري' : whoName) : 'مصروف عام$who',
+          toNum(g['amount']),
+          true,
+          id: '${g['id']}', periodic: per));
     }
+    // المصاريف الدورية للمستخدمين (صرف نقدي من الصندوق إلى حساب موظف)
+    try {
+      final per = await supabase.rpc('periodic_user_cash');
+      for (final x in (per as List)) {
+        final m = Map<String, dynamic>.from(x as Map);
+        final at = DateTime.tryParse('${m['c_at']}')?.toLocal();
+        if (at == null) continue;
+        final who = '${m['c_user_name'] ?? ''}';
+        final unconf = m['c_status'] != 'confirmed';
+        items.add(_CashItem(
+            at,
+            'مصروف دوري: ${m['c_title']}',
+            '${who.isEmpty ? 'مصروف دوري' : who}${unconf ? ' • بانتظار تأكيد الاستلام' : ''}',
+            toNum(m['c_amount']),
+            false,
+            periodic: true));
+      }
+    } catch (_) {}
     items.sort((a, b) => b.at.compareTo(a.at));
     return items;
+  }
+
+  Future<void> _deletePeriodic(_CashItem i) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'حذف عملية مصروف دوري',
+      message:
+          'ستُحذف العملية «${i.title}» بمبلغ ${formatAmount(i.amount)} من كشف الصندوق نهائياً، ويمكن صرف البند الدوري من جديد.',
+      confirmText: 'حذف',
+      confirmColor: const Color(0xFFDC2626),
+    );
+    if (!ok) return;
+    try {
+      await supabase.rpc('cash_periodic_delete', params: {'p_id': i.id});
+      if (mounted) toastOf(context, 'تم حذف العملية');
+      appRefresh.value++;
+    } catch (e) {
+      if (mounted) toastOf(context, arabicError(e), error: true);
+    }
   }
 
   void _reload() {
@@ -608,6 +845,7 @@ class _CashStatementTabState extends State<CashStatementTab> {
     setState(() {
       _future = _fetch();
     });
+    _loadCode();
   }
 
   @override
@@ -622,7 +860,14 @@ class _CashStatementTabState extends State<CashStatementTab> {
         builder: (context, s) {
           if (s.connectionState != ConnectionState.done) return loadingList();
           if (s.hasError) return ListView(children: [errBox(s.error!)]);
-          final items = s.data!.where((i) => _period.contains(i.at)).toList();
+          final items = s.data!
+              .where((i) =>
+                  _period.contains(i.at) &&
+                  (_src == 'all' ||
+                      (_src == 'cash' && !i.general) ||
+                      (_src == 'periodic' && i.periodic) ||
+                      (_src == 'other' && i.general && !i.periodic)))
+              .toList();
           num emp = 0, gen = 0;
           for (final i in items) {
             if (i.general) {
@@ -636,7 +881,8 @@ class _CashStatementTabState extends State<CashStatementTab> {
               : () => runExport(context, () {
                         return shareStatementPdf(
                           title: 'كشف حساب الصندوق',
-                          subtitle: 'الفترة: ${_period.label}',
+                          subtitle: 'الفترة: ${_period.label}'
+                              '${_period.kind == PeriodKind.today && '${_dayCode?['c_code'] ?? ''}'.isNotEmpty ? ' • رقم القيد: ${_dayCode!['c_code']}' : ''}',
                           summary: [
                             MapEntry('إجمالي المصروف',
                                 '${formatAmount(emp + gen)} ر.ي'),
@@ -644,21 +890,36 @@ class _CashStatementTabState extends State<CashStatementTab> {
                             MapEntry('مصروفات عامة', '${formatAmount(gen)} ر.ي'),
                             MapEntry('عدد الحركات', '${items.length}'),
                           ],
+                          fontScale: 0.75,
                           headers: const [
                             'التاريخ',
-                            'البيان',
                             'النوع',
-                            'المبلغ (ر.ي)'
+                            'البيان',
+                            'مدين',
+                            'الرصيد'
                           ],
-                          flex: const [2.2, 3.4, 2.4, 1.8],
-                          rows: [
-                            for (final i in items)
-                              [
-                                formatDateTime(i.at.toIso8601String()),
-                                i.title,
-                                i.sub,
-                                formatAmount(i.amount),
-                              ],
+                          flex: const [1.6, 2.2, 4.0, 1.5, 1.7],
+                          rows: () {
+                            final asc = [...items]
+                              ..sort((x, y) => x.at.compareTo(y.at));
+                            num run = 0;
+                            return [
+                              for (final i in asc)
+                                [
+                                  formatDateOnly(i.at),
+                                  i.sub,
+                                  i.title,
+                                  formatAmount(i.amount),
+                                  formatAmount(run += i.amount),
+                                ],
+                            ];
+                          }(),
+                          totalsRow: [
+                            '',
+                            '',
+                            'الإجمالي',
+                            formatAmount(emp + gen),
+                            ''
                           ],
                           filename: 'cash_statement_${fileStamp()}.pdf',
                         );
@@ -672,8 +933,13 @@ class _CashStatementTabState extends State<CashStatementTab> {
                   onChanged: (p) => setState(() => _period = p)),
               const SizedBox(height: 10),
               darkCard([
-                const Text('إجمالي المصروف من الصندوق',
-                    style: TextStyle(color: Color(0xFFB8BEC6))),
+                Row(children: [
+                  const Expanded(
+                    child: Text('إجمالي المصروف من الصندوق',
+                        style: TextStyle(color: Color(0xFFB8BEC6))),
+                  ),
+                  if (_period.kind == PeriodKind.today) _dayCodeButton(),
+                ]),
                 Text('${formatAmount(emp + gen)} ر.ي',
                     style: const TextStyle(
                         color: Colors.white,
@@ -691,6 +957,27 @@ class _CashStatementTabState extends State<CashStatementTab> {
                 style: TextStyle(color: Color(0xFF5B6572), fontSize: 12),
               ),
               const SizedBox(height: 14),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final f in const [
+                    ['all', 'الكل'],
+                    ['cash', 'الصرف النقدي'],
+                    ['periodic', 'المصاريف الدورية'],
+                    ['other', 'مصروفات أخرى من الصندوق'],
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ChoiceChip(
+                        label: Text(f[1], style: const TextStyle(fontSize: 12)),
+                        selected: _src == f[0],
+                        selectedColor: brandGold.withOpacity(0.3),
+                        onSelected: (_) => setState(() => _src = f[0]),
+                      ),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 6),
               const Text('حركة الصندوق',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -713,13 +1000,15 @@ class _CashStatementTabState extends State<CashStatementTab> {
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(
                           '${i.sub} • ${formatDateTime(i.at.toIso8601String())}'),
-                      trailing: Text(
-                        '-${formatAmount(i.amount)}',
-                        style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFB91C1C)),
-                      ),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(
+                          '-${formatAmount(i.amount)}',
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFFB91C1C)),
+                        ),
+                      ]),
                     ),
                   ),
             ],

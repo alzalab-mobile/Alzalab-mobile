@@ -15,6 +15,8 @@ InputDecoration brandDec(IconData icon, {String? hint, Widget? suffix}) {
       );
   return InputDecoration(
     hintText: hint,
+    hintStyle: const TextStyle(
+        color: Color(0xFFB4BBC6), fontSize: 13.5, fontWeight: FontWeight.w500),
     prefixIcon: Icon(icon, color: Colors.grey.shade500, size: 20),
     suffixIcon: suffix,
     filled: true,

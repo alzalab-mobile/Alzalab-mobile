@@ -59,16 +59,33 @@ const permLabels = <String, String>{
   'tab_request': 'تبويب «تقديم طلب»',
   'tab_statement': 'تبويب «كشف حسابي»',
   'returns_view': 'مرتجعات الموردين: عرض التقارير',
-  'returns_edit': 'مرتجعات الموردين: إنشاء التقارير وتعديلها وحذفها',
+  'returns_create': 'مرتجعات الموردين: إنشاء التقارير وأوامر الصرف',
+  'returns_edit': 'مرتجعات الموردين: تعديل التقارير',
+  'returns_delete': 'مرتجعات الموردين: حذف التقارير',
+  'returns_transfer': 'مرتجعات الموردين: النقل والتحويل المخزني (تنفيذ وتسجيل)',
+  'returns_process': 'مرتجعات الموردين: المعالجة والاعتماد (تنزيل نتائج فحص المورد وفواتير المردود)',
   'returns_lists': 'مرتجعات الموردين: إدارة قائمتي الموردين والعملاء',
+  'sysdata_view': 'بيانات النظام: فتح الصفحة من القائمة الجانبية',
+  'sysdata_source': 'بيانات النظام: استبدال قاعدة الأصناف (اختيار القاعدة الفعّالة)',
+  'sysdata_rename': 'بيانات النظام: تعديل اسم قاعدة الأصناف',
+  'sysdata_suppliers': 'بيانات النظام: الموردون',
+  'sysdata_customers': 'بيانات النظام: العملاء',
+  'suppliers_link': 'الموردون: الربط بالموردين (تعديل الارتباط)',
+  'suppliers_all': 'الموردون: عرض كل الموردين (استثناء من الارتباط بمورد)',
+  'sysdata_catalog': 'بيانات النظام: قاعدة الأصناف (المجموعات)',
+  'sysdata_import': 'بيانات النظام: استيراد الأصناف',
   'periodic_view': 'م. الدورية: عرض التبويب',
   'periodic_manage': 'م. الدورية: إضافة المصاريف وتعديلها وحذفها',
   'periodic_disburse': 'م. الدورية: الصرف (أمين الصندوق)',
+  'cash_periodic_delete': 'م. الدورية: حذف عمليات الصرف (من تبويب المصاريف الدورية)',
+  'periodic_pay_edit': 'م. الدورية: تعديل مبلغ عمليات الصرف',
   'salaries_manage': 'إدارة الرواتب: إدخال وعرض رواتب الموظفين',
   'entries_add': 'قيود الموظفين: إضافة قيد (إضافي / خصم / قسط سلفة)',
   'entries_view_all': 'قيود الموظفين: عرض قيود كل الموظفين (تبويب القيود)',
   'entries_edit': 'قيود الموظفين: تعديل القيود',
   'entries_delete': 'قيود الموظفين: حذف القيود',
+  'entries_voucher': 'قيود الموظفين: سند صرف (صرف مباشر للموظفين أو للمصاريف العامة)',
+  'entries_journal': 'قيود الموظفين: القيد العادي (مدين/دائن) والنقل بين الحسابات وإنزال السلف يدويًا',
   'purchases_view': 'إدارة المشتريات: عرض الطلبيات والدفتر',
   'purchases_edit': 'إدارة المشتريات: إضافة الأصناف وتعديل الطلبيات وإرسالها',
   'purchases_cost': 'إدارة المشتريات: رؤية تكلفة الأصناف',
@@ -110,11 +127,17 @@ class RequestCounts {
   final int review; // بانتظار مراجعتي
   final int cash; // جاهزة للصرف النقدي
   final int deposit; // إيداعات جاهزة للتنفيذ
+  final int mineCash; // طلباتي من نوع نقد تحتاج متابعة
+  final int mineDeposit;
+  final int mineGeneral;
   const RequestCounts({
     this.mine = 0,
     this.review = 0,
     this.cash = 0,
     this.deposit = 0,
+    this.mineCash = 0,
+    this.mineDeposit = 0,
+    this.mineGeneral = 0,
   });
 }
 
@@ -125,6 +148,7 @@ Future<RequestCounts> fetchCounts(String role) async {
       .select('requester_id, kind, status')
       .inFilter('status', ['pending', 'approved', 'disbursed', 'awaiting_user', 'disputed']));
   int mine = 0, review = 0, cash = 0, deposit = 0;
+  int mineCash = 0, mineDeposit = 0, mineGeneral = 0;
   for (final r in rows) {
     final status = r['status'];
     final isMine = r['requester_id'] == me;
@@ -134,6 +158,9 @@ Future<RequestCounts> fetchCounts(String role) async {
             status == 'disbursed' ||
             status == 'awaiting_user')) {
       mine++;
+      if (kind == 'cash') mineCash++;
+      if (kind == 'deposit') mineDeposit++;
+      if (kind == 'general') mineGeneral++;
     }
     if (can('approve_requests') &&
         !isMine &&
@@ -153,7 +180,14 @@ Future<RequestCounts> fetchCounts(String role) async {
       deposit++;
     }
   }
-  return RequestCounts(mine: mine, review: review, cash: cash, deposit: deposit);
+  return RequestCounts(
+      mine: mine,
+      review: review,
+      cash: cash,
+      deposit: deposit,
+      mineCash: mineCash,
+      mineDeposit: mineDeposit,
+      mineGeneral: mineGeneral);
 }
 
 Future<Map<String, String>> fetchNames(Iterable<String> ids) async {

@@ -39,7 +39,7 @@ String kindLabel(Map<String, dynamic> r) {
     case 'general':
       return 'مصروف عام';
     default:
-      return 'نقد';
+      return r['voucher'] == true ? 'سند صرف' : 'نقد';
   }
 }
 
@@ -162,6 +162,15 @@ String arabicError(Object e) {
     final avail = num.tryParse(raw.split(':').last.trim()) ?? 0;
     return 'المبلغ يتجاوز المتاح للمستخدم (${formatAmount(avail)} ر.ي)';
   }
+  if (m.contains('exceeds remaining')) {
+    final rem = num.tryParse(raw.split(':').last.trim()) ?? 0;
+    return 'المبلغ أكبر من المتبقي من راتب الشهر (${formatAmount(rem)} ر.ي)';
+  }
+  if (m.contains('salary required')) return 'حدّد راتب الموظف أولاً';
+  if (m.contains('undo blocked')) {
+    final avail = num.tryParse(raw.split(':').last.trim()) ?? 0;
+    return 'لا يمكن التراجع: جزء من القسط سُحب بالفعل. الرصيد المتاح الحالي ${formatAmount(avail)} ر.ي أقل من مبلغ القسط';
+  }
   if (m.contains('window expired')) {
     return 'انتهت مهلة التأكيد. سيبقى الطلب معلّقاً حتى يؤكّده الزميل من حسابه';
   }
@@ -232,7 +241,11 @@ String arabicError(Object e) {
   if (m.contains('bad amount')) return 'أدخل مبلغاً صحيحاً أكبر من صفر';
   if (m.contains('not allowed')) return 'ليست لديك صلاحية لهذه العملية';
   if (m.contains('phone already registered')) return 'رقم المستخدم مسجّل مسبقاً';
-  return 'تعذّر تنفيذ العملية';
+  // رسالة غير معروفة: نُلحق التفاصيل التقنية لتسهيل تشخيص المشكلة (يمكن حذف السطر لاحقاً)
+  final detail = raw.replaceAll('\n', ' ').trim();
+  return detail.isEmpty
+      ? 'تعذّر تنفيذ العملية'
+      : 'تعذّر تنفيذ العملية\n(${detail.length > 180 ? detail.substring(0, 180) : detail})';
 }
 
 Future<bool> confirmDialog(
@@ -364,4 +377,48 @@ class _AskTextDialogState extends State<_AskTextDialog> {
       ],
     );
   }
+}
+
+
+/// منتقي تاريخ: نقرة على يوم تحدده، ونقرة ثانية على نفس اليوم تعتمده مباشرة (أو زر «تم»).
+Future<DateTime?> pickDayQuick({
+  required BuildContext context,
+  required DateTime initialDate,
+  required DateTime firstDate,
+  required DateTime lastDate,
+}) {
+  var cur = initialDate;
+  return showDialog<DateTime>(
+    context: context,
+    builder: (ctx) => Dialog(
+      child: SizedBox(
+        width: 340,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CalendarDatePicker(
+            initialDate: initialDate,
+            firstDate: firstDate,
+            lastDate: lastDate,
+            onDateChanged: (d) {
+              final same = d.year == cur.year &&
+                  d.month == cur.month &&
+                  d.day == cur.day;
+              cur = d;
+              if (same) Navigator.pop(ctx, d);
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, cur),
+                  child: const Text('تم')),
+            ]),
+          ),
+        ]),
+      ),
+    ),
+  );
 }

@@ -1,0 +1,27 @@
+طريقة تحديث موقع Firebase
+افتح مشروع التطبيق في VS Code:
+
+C:\Users\alzalab\expense_app
+
+ثم افتح Terminal ونفّذ الأوامر بالترتيب:
+
+1. بناء نسخة الويب الجديدة
+flutter build web --release
+
+
+انتظر حتى تظهر:
+
+Built build\web
+
+2. رفع التحديث إلى Firebase
+firebase.cmd deploy --only hosting
+
+
+انتظر حتى تظهر:
+
+Deploy complete!
+
+3. افتح موقعك
+
+https://alzalab-app.web.app
+تم تحديث الموقع

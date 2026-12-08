@@ -12,33 +12,66 @@ import 'utils.dart';
 enum DisburseMode { cash, deposit }
 
 /// تبويب «الصرف»: صرف نقدي وإيداع، حسب صلاحيات المستخدم.
-class DisbursePage extends StatelessWidget {
+class DisbursePage extends StatefulWidget {
   final String role;
   const DisbursePage({super.key, required this.role});
+
+  @override
+  State<DisbursePage> createState() => _DisbursePageState();
+}
+
+class _DisbursePageState extends State<DisbursePage> {
+  RequestCounts _c = const RequestCounts();
+  String get role => widget.role;
+
+  @override
+  void initState() {
+    super.initState();
+    appRefresh.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    appRefresh.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final c = await fetchCounts(role);
+      if (mounted) setState(() => _c = c);
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
     final labels = <String>[];
     final icons = <IconData>[];
     final views = <Widget>[];
+    final badges = <int>[];
     if (can('disburse_cash')) {
+      badges.add(_c.cash);
       labels.add('صرف نقدي');
       icons.add(Icons.payments_outlined);
       views.add(DisburseList(mode: DisburseMode.cash, role: role));
     }
     if (can('execute_deposit')) {
+      badges.add(_c.deposit);
       labels.add('إيداع');
       icons.add(Icons.credit_card);
       views.add(DisburseList(mode: DisburseMode.deposit, role: role));
     }
     if (can('periodic_disburse')) {
+      badges.add(0);
       labels.add('م. الدورية');
       icons.add(Icons.event_repeat);
       views.add(const PeriodicTab());
     }
     if (views.length == 1) return views.first;
     if (views.length > 1) {
-      return BrandSegmentedTabs(labels: labels, icons: icons, views: views);
+      return BrandSegmentedTabs(
+          labels: labels, icons: icons, views: views, badges: badges);
     }
     return const Center(
       child: Padding(

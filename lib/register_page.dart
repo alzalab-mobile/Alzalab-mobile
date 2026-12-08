@@ -4,12 +4,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'main.dart' show supabase;
 
-/// حرفان إنجليزيان + 4 أو 5 أرقام + رمز واحد اختياري في النهاية
-final passwordRegex = RegExp(
-    r'^[A-Za-z]{2}[0-9]{4,5}[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]?$');
+/// حروف إنجليزية أو أرقام فقط، ولا تقل عن 5
+final passwordRegex = RegExp(r'^[A-Za-z0-9]{5,}$');
 
 const passwordRule =
-    'حرفان إنجليزيان ثم 4 أو 5 أرقام، ويمكن إضافة رمز واحد في النهاية (مثل ab1234 أو ab12345@)';
+    'حروف إنجليزية أو أرقام فقط، ولا تقل عن 5 (مثل ab123 أو 12345)';
 
 final _nameRegex = RegExp(r'^[A-Za-zء-ي ]+$');
 
@@ -184,15 +183,18 @@ class _RegisterPageState extends State<RegisterPage> {
         const SizedBox(height: 14),
         TextField(
           controller: _pass,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+          ],
           obscureText: !_show,
           autocorrect: false,
           enableSuggestions: false,
           textCapitalization: TextCapitalization.none,
           textDirection: TextDirection.ltr,
-          maxLength: 8,
+          maxLength: 32,
           decoration: InputDecoration(
             labelText: 'كلمة المرور',
-            helperText: 'حرفان + 4 أو 5 أرقام + رمز واحد اختياري',
+            helperText: 'حروف إنجليزية أو أرقام فقط، ولا تقل عن 5',
             helperMaxLines: 2,
             counterText: '',
             border: const OutlineInputBorder(),

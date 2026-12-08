@@ -1731,6 +1731,83 @@ class _OrderPageState extends State<_OrderPage> {
   bool _showFound = false;
   String _search = '';
   Object? _err;
+  // تحديد عدة أصناف (ضغطة مطوّلة) لتنفيذ «وُجد» أو «حذف» جماعي
+  final Set<String> _sel = {};
+  bool get _selMode => _sel.isNotEmpty;
+
+  void _toggleSel(Map<String, dynamic> l) {
+    final k = '${l['l_id']}';
+    setState(() => _sel.contains(k) ? _sel.remove(k) : _sel.add(k));
+  }
+
+  List<Map<String, dynamic>> get _selLines =>
+      [for (final l in _lines) if (_sel.contains('${l['l_id']}')) l];
+
+  Future<void> _bulkMove() async {
+    final ls = _selLines;
+    if (ls.isEmpty) return;
+    final rows = [
+      for (final x in _suppliers)
+        if ('${x['x_id']}' != (_supId ?? '')) x
+    ];
+    final r = await _pickParty(context,
+        title: 'نقل ${ls.length} صنف إلى',
+        rows: rows,
+        generalLabel: _supId == null ? null : 'حساب عام');
+    if (r == null) return;
+    await _run(() async {
+      final infos = <dynamic>[];
+      for (final l in ls) {
+        final info = await supabase.rpc('purchase_line_move', params: {
+          'p_line': l['l_id'],
+          'p_supplier': r['x_id'],
+          'p_copy': false,
+        });
+        if (info is Map) infos.add(info);
+      }
+      if (infos.isNotEmpty) {
+        _undoStack.add({
+          'label': 'نقل ${infos.length} صنف',
+          'fn': () async {
+            for (final info in infos) {
+              await supabase.rpc('purchase_move_undo', params: {'p_info': info});
+            }
+          },
+        });
+      }
+      _sel.clear();
+    }, ok: 'تم نقل ${ls.length} صنف إلى دفتر المورد');
+  }
+
+  Future<void> _bulkDelete() async {
+    final ls = _selLines;
+    if (ls.isEmpty) return;
+    final ok = await confirmDialog(context,
+        title: 'حذف الأصناف المحددة',
+        message: 'حذف ${ls.length} صنف من هذه الطلبية؟',
+        confirmText: 'حذف',
+        confirmColor: const Color(0xFFDC2626));
+    if (!ok) return;
+    await _run(() async {
+      final rows = <dynamic>[];
+      for (final l in ls) {
+        final row = await supabase
+            .rpc('purchase_line_qty', params: {'p_line': l['l_id'], 'p_qty': 0});
+        if (row is Map) rows.add(row);
+      }
+      if (rows.isNotEmpty) {
+        _undoStack.add({
+          'label': 'حذف ${rows.length} صنف',
+          'fn': () async {
+            for (final row in rows) {
+              await supabase.rpc('purchase_line_restore', params: {'p_row': row});
+            }
+          },
+        });
+      }
+      _sel.clear();
+    }, ok: 'تم حذف ${ls.length} صنف');
+  }
 
   String get _id => '${widget.order['o_id']}';
   String? get _supId =>
@@ -1758,6 +1835,36 @@ class _OrderPageState extends State<_OrderPage> {
       _err = e;
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  // سجل الحركات للتراجع (حذف / وُجد / نقل أو نسخ)
+  final List<Map<String, dynamic>> _undoStack = [];
+
+  Future<void> _undoLast() async {
+    if (_busy || _undoStack.isEmpty) return;
+    final e = _undoStack.removeLast();
+    setState(() => _busy = true);
+    try {
+      await (e['fn'] as Future<void> Function())();
+      if (mounted) toastOf(context, 'تم التراجع: ${e['label']}');
+      await _load();
+    } catch (err) {
+      if (mounted) toastOf(context, arabicError(err), error: true);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _deleteLine(Map<String, dynamic> l) async {
+    final row = await supabase
+        .rpc('purchase_line_qty', params: {'p_line': l['l_id'], 'p_qty': 0});
+    if (row is Map) {
+      _undoStack.add({
+        'label': 'حذف «${l['l_name']}»',
+        'fn': () async {
+          await supabase.rpc('purchase_line_restore', params: {'p_row': row});
+        },
+      });
+    }
   }
 
   Future<void> _run(Future<void> Function() job, {String? ok}) async {
@@ -1824,13 +1931,21 @@ class _OrderPageState extends State<_OrderPage> {
         rows: rows,
         generalLabel: _supId == null ? null : 'حساب عام');
     if (r == null) return;
-    await _run(
-        () => supabase.rpc('purchase_line_move', params: {
-              'p_line': l['l_id'],
-              'p_supplier': r['x_id'],
-              'p_copy': copy,
-            }),
-        ok: copy ? 'تم النسخ إلى مسودة المورد' : 'تم النقل إلى مسودة المورد');
+    await _run(() async {
+      final info = await supabase.rpc('purchase_line_move', params: {
+        'p_line': l['l_id'],
+        'p_supplier': r['x_id'],
+        'p_copy': copy,
+      });
+      if (info is Map) {
+        _undoStack.add({
+          'label': '${copy ? 'نسخ' : 'نقل'} «${l['l_name']}»',
+          'fn': () async {
+            await supabase.rpc('purchase_move_undo', params: {'p_info': info});
+          },
+        });
+      }
+    }, ok: copy ? 'تم النسخ إلى مسودة المورد' : 'تم النقل إلى مسودة المورد');
   }
 
   Future<void> _delete(Map<String, dynamic> l) async {
@@ -1840,8 +1955,7 @@ class _OrderPageState extends State<_OrderPage> {
         confirmText: 'حذف',
         confirmColor: const Color(0xFFDC2626));
     if (!ok) return;
-    _run(() => supabase.rpc('purchase_line_qty',
-        params: {'p_line': l['l_id'], 'p_qty': 0}));
+    _run(() => _deleteLine(l));
   }
 
   Future<void> _share() async {
@@ -1900,8 +2014,27 @@ class _OrderPageState extends State<_OrderPage> {
 
   // سحب الصنف يمينًا: حذف (مسودة) أو تعليم "وُجد" وإخفاء (مرسلة)
   Widget _lineTile(Map<String, dynamic> l) {
+    final t = _lineTileInner(l);
+    if (!_edit || _status == 'closed') return t;
+    final sel = _sel.contains('${l['l_id']}');
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: _busy ? null : () => _toggleSel(l),
+      onTap: _selMode ? () => _toggleSel(l) : null,
+      child: Container(
+        decoration: BoxDecoration(
+          color: sel ? brandGold.withOpacity(0.22) : null,
+          borderRadius: BorderRadius.circular(12),
+          border: sel ? Border.all(color: brandGold, width: 1.5) : null,
+        ),
+        child: IgnorePointer(ignoring: _selMode, child: t),
+      ),
+    );
+  }
+
+  Widget _lineTileInner(Map<String, dynamic> l) {
     final body = _lineBody(l);
-    if (!_edit || _status == 'closed') return body;
+    if (!_edit || _status == 'closed' || _selMode) return body;
     final isDraft = _status == 'draft';
     final rtl = Directionality.of(context) == TextDirection.rtl;
     // اتجاه السحب الفعلي: يمين = حذف/وُجد ، يسار = نقل إلى مورد آخر
@@ -1939,11 +2072,19 @@ class _OrderPageState extends State<_OrderPage> {
       confirmDismiss: (d) async {
         if (d == rightDir) {
           if (isDraft) {
-            await _run(() => supabase.rpc('purchase_line_qty',
-                params: {'p_line': l['l_id'], 'p_qty': 0}));
+            await _run(() => _deleteLine(l));
           } else if (canFound) {
-            await _run(() => supabase.rpc('purchase_line_found',
-                params: {'p_line': l['l_id'], 'p_found': true}));
+            await _run(() async {
+              await supabase.rpc('purchase_line_found',
+                  params: {'p_line': l['l_id'], 'p_found': true});
+              _undoStack.add({
+                'label': 'وُجد «${l['l_name']}»',
+                'fn': () async {
+                  await supabase.rpc('purchase_line_found',
+                      params: {'p_line': l['l_id'], 'p_found': false});
+                },
+              });
+            });
           }
         } else {
           await _move(l, false);
@@ -2082,7 +2223,17 @@ class _OrderPageState extends State<_OrderPage> {
           ),
         );
     final children = <Widget>[];
-    if (_status == 'draft' && _edit) {
+    if (_selMode && _edit && _status != 'closed') {
+      children.add(btn(Icons.close, 'إلغاء (${_sel.length})',
+          () => setState(() => _sel.clear())));
+      if (_sel.length > 1) {
+        children.add(const SizedBox(width: 8));
+        children.add(btn(Icons.swap_horiz, 'نقل لمورد', _bulkMove,
+            primary: true));
+        children.add(const SizedBox(width: 8));
+        children.add(btn(Icons.delete_outline, 'حذف', _bulkDelete));
+      }
+    } else if (_status == 'draft' && _edit) {
       children.add(btn(Icons.add, 'إضافة أصناف',
           () => Navigator.pop(context, {'goto': true, 'supplier': _supId})));
       children.add(const SizedBox(width: 8));
@@ -2141,6 +2292,18 @@ class _OrderPageState extends State<_OrderPage> {
             style: const TextStyle(
                 fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
         actions: [
+          if (_edit && _status != 'closed')
+            IconButton(
+                tooltip: _undoStack.isEmpty
+                    ? 'لا توجد حركة للتراجع'
+                    : 'تراجع عن: ${_undoStack.last['label']}',
+                icon: Badge(
+                  isLabelVisible: _undoStack.isNotEmpty,
+                  label: Text('${_undoStack.length}'),
+                  child: const Icon(Icons.undo),
+                ),
+                onPressed:
+                    (_busy || _undoStack.isEmpty) ? null : _undoLast),
           if (_status == 'draft')
             IconButton(
                 tooltip: 'طباعة / مشاركة PDF',
@@ -2175,6 +2338,7 @@ class _OrderPageState extends State<_OrderPage> {
                     Text(
                         '${_lines.length} صنف • المطلوب ${_qtyText(total)} قطعة'
                         '${_status == 'sent' ? ' • اسحب يمينًا: وُجد • يسارًا: نقل لمورد آخر' : ''}'
+                        '${_edit && _status != 'closed' ? ' • ضغطة مطوّلة: تحديد عدة أصناف' : ''}'
                         '${_status == 'draft' && _edit ? ' • اسحب يمينًا: حذف • يسارًا: نقل لمورد آخر' : ''}',
                         style: const TextStyle(
                             fontSize: 12.5, color: Color(0xFF6B7280))),

@@ -8,15 +8,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'alert_sound.dart';
 import 'app_state.dart';
-import 'main.dart' show supabase;
+import 'main.dart' show supabase, roleNames;
 import 'expenses_home.dart';
 import 'ops_actions.dart';
 import 'phones_cash_page.dart';
 import 'suggestions_page.dart';
-import 'main.dart' show roleNames;
+import 'unbooked_entries.dart';
 import 'utils.dart';
 
-/// يستمع لتغيّرات الطلبات لحظياً، فيحدّث الشاشات ويُظهر تنبيهاً بصوت ونافذة.
+/// يستمع لتغيّرات الطلبات لحظياً، فيحدّث الشاشات ويُظهر تنبيهاً بصوت ونافذة مع دعم تفضيلات الإشعارات وإغلاق النوافذ المتزامن.
 class NotifyService {
   NotifyService._();
   static final NotifyService instance = NotifyService._();
@@ -30,12 +30,60 @@ class NotifyService {
   final Set<String> _seen = {};
   final AudioPlayer _player = AudioPlayer();
 
+  final Map<String, bool> _prefs = {};
+  final Map<String, VoidCallback> _openDialogs = {};
+
+  bool isPrefEnabled(String key) => _prefs[key] ?? true;
+
+  void setPrefsMap(Map<String, bool> map) {
+    _prefs
+      ..clear()
+      ..addAll(map);
+  }
+
+  void setLocalPref(String key, bool val) => _prefs[key] = val;
+
+  Future<void> refreshPrefs() async {
+    try {
+      final rows = await supabase.rpc('get_my_notif_prefs');
+      if (rows is List) {
+        _prefs.clear();
+        for (final r in rows) {
+          if (r is Map) {
+            _prefs['${r['pref_key']}'] = r['enabled'] == true;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void dismissDialogFor(Map<String, dynamic> data) {
+    final key = '${data['notif_key'] ?? ''}'.trim();
+    if (key.isEmpty) return;
+    final matches = _openDialogs.keys
+        .where((k) => k == key || k.startsWith('$key:'))
+        .toList();
+    for (final k in matches) {
+      _openDialogs.remove(k)?.call();
+    }
+  }
+
+  void _registerDialog(String? key, BuildContext dctx) {
+    if (key == null || key.isEmpty) return;
+    _openDialogs[key] = () {
+      if (dctx.mounted) {
+        Navigator.of(dctx, rootNavigator: true).maybePop();
+      }
+    };
+  }
+
   void start(String uid, String role, {String name = ''}) {
     _role = role;
     _myName = name;
     if (_uid == uid && _channel != null) return;
     stop();
     _uid = uid;
+    refreshPrefs();
     _channel = supabase
         .channel('requests-$uid')
         .onPostgresChanges(
@@ -66,6 +114,8 @@ class NotifyService {
     if (n['sender_id'] == _uid) return;
     final who = '${n['sender_name'] ?? ''}'.trim();
     final general = n['is_general'] == true;
+    final prefKey = general ? 'msg_general' : 'msg_private';
+    if (!isPrefEnabled(prefKey)) return;
     playAlert();
     _snack(general
         ? 'رسالة عامة جديدة${who.isEmpty ? '' : ' من $who'}'
@@ -82,6 +132,7 @@ class NotifyService {
     _channel = null;
     _uid = null;
     _seen.clear();
+    _openDialogs.clear();
     if (c != null) {
       supabase.removeChannel(c);
     }
@@ -116,12 +167,31 @@ class NotifyService {
     notifyChanged();
     final n = p.newRecord;
     if (n.isEmpty) return;
-    if (n['deleted_at'] != null) return;
-    final isInsert = p.eventType == PostgresChangeEvent.insert;
+
+    final reqId = '${n['id'] ?? ''}';
     final status = '${n['status']}';
     final oldStatus = p.oldRecord['status'];
+
+    // إغلاق النوافذ المفتوحة على هذا الجهاز عند تغيّر الحالة أو الحذف من جهاز آخر
+    if (oldStatus != null && '$oldStatus' != status) {
+      if (oldStatus == 'pending' || oldStatus == 'disputed') {
+        dismissDialogFor({'notif_key': 'req:$reqId:review'});
+      } else if (oldStatus == 'awaiting_user') {
+        dismissDialogFor({'notif_key': 'req:$reqId:awaiting'});
+      } else if (oldStatus == 'approved') {
+        dismissDialogFor({'notif_key': 'req:$reqId:disburse'});
+      } else if (oldStatus == 'disbursed') {
+        dismissDialogFor({'notif_key': 'req:$reqId:receipt'});
+      }
+    }
+    if (n['deleted_at'] != null) {
+      dismissDialogFor({'notif_key': 'req:$reqId'});
+      return;
+    }
+
+    final isInsert = p.eventType == PostgresChangeEvent.insert;
     if (!isInsert && oldStatus != null && '$oldStatus' == status) return;
-    final key = '${n['id']}:$status';
+    final key = '$reqId:$status';
     if (!_seen.add(key)) return;
 
     final me = _uid;
@@ -136,67 +206,83 @@ class NotifyService {
         !mine &&
         can('approve_requests') &&
         (n['approver_id'] == null || n['approver_id'] == me)) {
+      if (!isPrefEnabled('req_review')) return;
       final who = await _name(n['requester_id'] as String?);
       _show('طلب جديد للمراجعة',
           n['approver_id'] == me
               ? 'وجّه إليك $who طلباً بمبلغ $amount للاعتماد.'
               : 'قدّم $who طلباً بمبلغ $amount. راجعه واعتمده.',
-          target: 'review');
+          target: 'review',
+          notifKey: 'req:$reqId:review');
       return;
     }
 
     if (status == 'awaiting_user' && mine) {
+      if (!isPrefEnabled('req_status')) return;
       _askAmount(Map<String, dynamic>.from(n));
       return;
     }
 
     if (status == 'approved') {
       if (helped) {
+        if (!isPrefEnabled('req_status')) return;
         final who = await _name(n['requester_id'] as String?);
-        _show('تم قبول الطلب', 'اعتُمد الطلب الذي قدّمته لـ $who بمبلغ $amount.');
+        _show('تم قبول الطلب', 'اعتُمد الطلب الذي قدّمته لـ $who بمبلغ $amount.',
+            notifKey: 'req:$reqId:info');
         return;
       }
       if (mine && !isInsert) {
+        if (!isPrefEnabled('req_status')) return;
         if (kind == 'deposit') {
           _show('تم قبول طلبك',
-              'تم قبول طلب الإيداع بمبلغ $amount على $wallet. سيتم الإيداع قريباً.');
+              'تم قبول طلب الإيداع بمبلغ $amount على $wallet. سيتم الإيداع قريباً.',
+              notifKey: 'req:$reqId:info');
         } else if (cashier) {
           _show('تم قبول طلبك',
-              'تم قبول طلبك في سحب مبلغ $amount. نفّذ صرفه من تبويب «الصرف».');
+              'تم قبول طلبك في سحب مبلغ $amount. نفّذ صرفه من تبويب «الصرف».',
+              notifKey: 'req:$reqId:info');
         } else {
           _show('تم قبول طلبك',
-              'تم قبول طلبك في سحب مبلغ $amount.\nاذهب لاستلامه من أمين الصندوق.');
+              'تم قبول طلبك في سحب مبلغ $amount.\nاذهب لاستلامه من أمين الصندوق.',
+              notifKey: 'req:$reqId:info');
         }
         return;
       }
       if (!mine) {
+        if (!isPrefEnabled('req_disburse')) return;
         if (kind == 'deposit' && can('execute_deposit')) {
           final who = await _name(n['requester_id'] as String?);
           _show('طلب إيداع جاهز',
               'اعتُمد إيداع $amount لـ $who على $wallet. نفّذه من تبويب «الصرف».',
-              target: 'disburse');
+              target: 'disburse',
+              notifKey: 'req:$reqId:disburse');
         } else if (kind != 'deposit' && can('disburse_cash')) {
           final who = await _name(n['requester_id'] as String?);
           _show('طلب جاهز للصرف', 'اعتُمد طلب $who بمبلغ $amount. جاهز للصرف.',
-              target: 'disburse');
+              target: 'disburse',
+              notifKey: 'req:$reqId:disburse');
         }
       }
       return;
     }
 
     if (status == 'rejected') {
+      if (!isPrefEnabled('req_status')) return;
       if (mine && n['user_rejected'] != true) {
         final why = '${n['reject_reason'] ?? ''}'.trim();
         _show('تم رفض طلبك',
-            why.isEmpty ? 'رُفض طلبك بمبلغ $amount.' : 'رُفض طلبك بمبلغ $amount.\nالسبب: $why');
+            why.isEmpty ? 'رُفض طلبك بمبلغ $amount.' : 'رُفض طلبك بمبلغ $amount.\nالسبب: $why',
+            notifKey: 'req:$reqId:info');
       } else if (helped) {
         final who = await _name(n['requester_id'] as String?);
-        _show('تم رفض الطلب', 'رُفض الطلب الذي قدّمته لـ $who بمبلغ $amount.');
+        _show('تم رفض الطلب', 'رُفض الطلب الذي قدّمته لـ $who بمبلغ $amount.',
+            notifKey: 'req:$reqId:info');
       }
       return;
     }
 
     if (status == 'disbursed' && (mine || helped)) {
+      if (!isPrefEnabled('req_receipt')) return;
       playAlert();
       _askReceipt(Map<String, dynamic>.from(n), helper: helped);
       return;
@@ -204,10 +290,12 @@ class NotifyService {
 
     if (status == 'disputed' && !mine) {
       if (can('approve_requests') || cashier) {
+        if (!isPrefEnabled('req_review')) return;
         final who = await _name(n['requester_id'] as String?);
         _show('اعتراض على الاستلام',
             'أفاد $who بأنه لم يستلم مبلغ $amount. راجع الأمر من تبويب «المراجعة».',
-            target: 'review');
+            target: 'review',
+            notifKey: 'req:$reqId:review');
       }
     }
   }
@@ -217,6 +305,11 @@ class NotifyService {
   void openTab(String tab) {
     if (tab == 'phones') {
       openPhones();
+    } else if (tab == 'unbooked') {
+      final nav = navKey?.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => const UnbookedPage()));
     } else if (tab == 'suggestions') {
       final nav = navKey?.currentState;
       if (nav == null) return;
@@ -237,37 +330,44 @@ class NotifyService {
   }
 
   /// إشعار واصل والتطبيق مفتوح (من Push)
-  void showPushAlert(String title, String message, {bool phones = false}) {
+  void showPushAlert(String title, String message,
+      {bool phones = false, String? notifKey}) {
+    if (phones && !isPrefEnabled('phones_cash')) return;
     playAlert();
     notifyChanged();
     final ctx = _ctx;
     if (ctx == null) return;
     showDialog<void>(
       context: ctx,
-      builder: (dctx) => AlertDialog(
-        icon: const Icon(Icons.notifications_active,
-            size: 40, color: Color(0xFF9A7818)),
-        title: Text(title, textAlign: TextAlign.center),
-        content: Text(message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(height: 1.7, fontSize: 16)),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          if (phones)
-            TextButton(
-              onPressed: () {
-                Navigator.of(dctx).pop();
-                openPhones();
-              },
-              child: const Text('فتح'),
+      builder: (dctx) {
+        _registerDialog(notifKey, dctx);
+        return AlertDialog(
+          icon: const Icon(Icons.notifications_active,
+              size: 40, color: Color(0xFF9A7818)),
+          title: Text(title, textAlign: TextAlign.center),
+          content: Text(message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(height: 1.7, fontSize: 16)),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            if (phones)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dctx).pop();
+                  openPhones();
+                },
+                child: const Text('فتح'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.of(dctx).pop(),
+              child: const Text('حسناً'),
             ),
-          FilledButton(
-            onPressed: () => Navigator.of(dctx).pop(),
-            child: const Text('حسناً'),
-          ),
-        ],
-      ),
-    );
+          ],
+        );
+      },
+    ).whenComplete(() {
+      if (notifKey != null) _openDialogs.remove(notifKey);
+    });
   }
 
   /// ينتقل إلى تبويب في إدارة المصروفات (بعد الضغط على «حسناً»)
@@ -285,31 +385,41 @@ class NotifyService {
     ));
   }
 
-  void _show(String title, String message, {String? target}) {
+  void _show(String title, String message, {String? target, String? notifKey}) {
     playAlert();
     final ctx = _ctx;
     if (ctx == null) return;
     showDialog<void>(
       context: ctx,
-      builder: (dctx) => AlertDialog(
-        icon: const Icon(Icons.notifications_active,
-            size: 40, color: Color(0xFF9A7818)),
-        title: Text(title, textAlign: TextAlign.center),
-        content: Text(message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(height: 1.7, fontSize: 16)),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          FilledButton(
-            onPressed: () {
-              Navigator.of(dctx).pop();
-              if (target != null) _goto(target);
-            },
-            child: const Text('حسناً'),
-          ),
-        ],
-      ),
-    );
+      builder: (dctx) {
+        _registerDialog(notifKey, dctx);
+        return AlertDialog(
+          icon: const Icon(Icons.notifications_active,
+              size: 40, color: Color(0xFF9A7818)),
+          title: Text(title, textAlign: TextAlign.center),
+          content: Text(message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(height: 1.7, fontSize: 16)),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            if (target != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dctx).pop();
+                  _goto(target);
+                },
+                child: const Text('فتح'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.of(dctx).pop(),
+              child: const Text('حسناً'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      if (notifKey != null) _openDialogs.remove(notifKey);
+    });
   }
 
   void _snack(String text, {bool error = false}) {
@@ -325,23 +435,22 @@ class NotifyService {
   void _askReceipt(Map<String, dynamic> r, {required bool helper}) {
     final ctx = _ctx;
     if (ctx == null) return;
-    var answered = false;
+    final key = 'req:${r['id']}:receipt';
     showDialog<void>(
       context: ctx,
       barrierDismissible: !helper,
-      builder: (_) => _ReceiptDialog(
-        request: r,
-        helper: helper,
-        onResult: (res) async {
-          if (res == null) return;
-          if (res == 'yes' || res == 'no') answered = true;
-          await _answerReceipt(r, res, helper: helper);
-        },
-      ),
-    ).then((_) {
-      // لم يردّ على النافذة: ننقله لصفحة تأكيد الاستلام (تبويب تقديم الطلب)
-      if (!helper && !answered) _goto('request');
-    });
+      builder: (dctx) {
+        _registerDialog(key, dctx);
+        return _ReceiptDialog(
+          request: r,
+          helper: helper,
+          onResult: (res) async {
+            if (res == null) return;
+            await _answerReceipt(r, res, helper: helper);
+          },
+        );
+      },
+    ).whenComplete(() => _openDialogs.remove(key));
   }
 
   Future<void> _answerReceipt(Map<String, dynamic> r, String res,
@@ -375,6 +484,7 @@ class NotifyService {
     playAlert();
     final ctx = _ctx;
     if (ctx == null) return;
+    final key = 'req:${r['id']}:awaiting';
     final now = '${formatAmount(toNum(r['amount']))} ر.ي';
     final was = r['original_amount'] == null
         ? ''
@@ -382,34 +492,37 @@ class NotifyService {
     showDialog<void>(
       context: ctx,
       barrierDismissible: true,
-      builder: (dctx) => AlertDialog(
-        icon: const Icon(Icons.edit_note, size: 40, color: Color(0xFF9A3412)),
-        title: const Text('تعديل على مبلغ طلبك', textAlign: TextAlign.center),
-        content: Text('وافق المدير على مبلغ $now فقط.$was',
-            textAlign: TextAlign.center,
-            style: const TextStyle(height: 1.7, fontSize: 16)),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          TextButton(
-            onPressed: () async {
-              Navigator.of(dctx).pop();
-              final c = _ctx;
-              if (c != null) await answerModifiedAmount(c, r, false);
-            },
-            child: const Text('رفض',
-                style: TextStyle(color: Color(0xFFB91C1C))),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(dctx).pop();
-              final c = _ctx;
-              if (c != null) await answerModifiedAmount(c, r, true);
-            },
-            child: const Text('قبول'),
-          ),
-        ],
-      ),
-    );
+      builder: (dctx) {
+        _registerDialog(key, dctx);
+        return AlertDialog(
+          icon: const Icon(Icons.edit_note, size: 40, color: Color(0xFF9A3412)),
+          title: const Text('تعديل على مبلغ طلبك', textAlign: TextAlign.center),
+          content: Text('وافق المدير على مبلغ $now فقط.$was',
+              textAlign: TextAlign.center,
+              style: const TextStyle(height: 1.7, fontSize: 16)),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            TextButton(
+              onPressed: () async {
+                Navigator.of(dctx).pop();
+                final c = _ctx;
+                if (c != null) await answerModifiedAmount(c, r, false);
+              },
+              child: const Text('رفض',
+                  style: TextStyle(color: Color(0xFFB91C1C))),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(dctx).pop();
+                final c = _ctx;
+                if (c != null) await answerModifiedAmount(c, r, true);
+              },
+              child: const Text('قبول'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() => _openDialogs.remove(key));
   }
 }
 

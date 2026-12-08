@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_drawer.dart';
+import 'app_lock.dart';
 import 'main.dart';
 
-final passwordRule = RegExp(r'^[A-Za-z]{2}[0-9]{4}$');
+final passwordRule = RegExp(r'^[A-Za-z0-9]{5,}$');
 
 class ProfilePage extends StatefulWidget {
   final Map<String, dynamic> profile;
@@ -81,7 +83,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _changePassword() async {
     final p = _newPass.text.trim();
     if (!passwordRule.hasMatch(p)) {
-      _msg('كلمة المرور: حرفان إنجليزيان ثم 4 أرقام (مثل ab1234)', error: true);
+      _msg('كلمة المرور: حروف إنجليزية أو أرقام فقط، ولا تقل عن 5', error: true);
       return;
     }
     if (p != _confirm.text.trim()) {
@@ -124,7 +126,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   bottom: 0,
                   left: 0,
                   child: Material(
-                    color: const Color(0xFF0F766E),
+                    color: const Color(0xFF9A7818),
                     shape: const CircleBorder(),
                     child: InkWell(
                       customBorder: const CircleBorder(),
@@ -178,6 +180,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: Text(phone),
                   ),
                 ),
+                const Divider(height: 1),
+                const AppLockTile(),
               ],
             ),
           ),
@@ -189,13 +193,16 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 12),
           TextField(
             controller: _newPass,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+            ],
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
             textCapitalization: TextCapitalization.none,
             textDirection: TextDirection.ltr,
             decoration: const InputDecoration(
-              labelText: 'كلمة المرور الجديدة (حرفان + 4 أرقام)',
+              labelText: 'كلمة المرور الجديدة (5 حروف أو أرقام فأكثر)',
               border: OutlineInputBorder(),
               filled: true,
               fillColor: Colors.white,
@@ -204,6 +211,9 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 12),
           TextField(
             controller: _confirm,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+            ],
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,

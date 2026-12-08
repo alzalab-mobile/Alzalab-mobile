@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_state.dart';
@@ -47,27 +48,61 @@ String latinDigitsOf(String input) {
 }
 
 /// تبويب «تقديم طلب» وفيه تبويبات فرعية: نقد / إيداع / عام (حسب الصلاحيات)
-class RequestsHome extends StatelessWidget {
+class RequestsHome extends StatefulWidget {
   final String name;
   final String role;
   const RequestsHome({super.key, required this.name, required this.role});
+
+  @override
+  State<RequestsHome> createState() => _RequestsHomeState();
+}
+
+class _RequestsHomeState extends State<RequestsHome> {
+  RequestCounts _c = const RequestCounts();
+
+  String get name => widget.name;
+  String get role => widget.role;
+
+  @override
+  void initState() {
+    super.initState();
+    appRefresh.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    appRefresh.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final c = await fetchCounts(role);
+      if (mounted) setState(() => _c = c);
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
     final labels = <String>[];
     final icons = <IconData>[];
     final views = <Widget>[];
+    final badges = <int>[];
     if (can('submit_cash')) {
+      badges.add(_c.mineCash);
       labels.add('نقد');
       icons.add(Icons.account_balance_wallet_outlined);
       views.add(KindRequestsTab(kind: 'cash', role: role, name: name));
     }
     if (can('submit_deposit')) {
+      badges.add(_c.mineDeposit);
       labels.add('إيداع');
       icons.add(Icons.credit_card);
       views.add(KindRequestsTab(kind: 'deposit', role: role, name: name));
     }
     if (can('submit_general')) {
+      badges.add(_c.mineGeneral);
       labels.add('عام');
       icons.add(Icons.apartment);
       views.add(KindRequestsTab(kind: 'general', role: role, name: name));
@@ -86,6 +121,7 @@ class RequestsHome extends StatelessWidget {
       labels: labels,
       icons: icons,
       views: views,
+      badges: badges,
     );
   }
 }
@@ -705,7 +741,61 @@ class _NewRequestSheetState extends State<NewRequestSheet> {
     super.initState();
     if (_deposit) _loadWallets();
     if (!_helper) _loadChips();
+    if (!_general && !_helper) _loadAvail();
     if (widget.showApprover) _loadApprovers();
+  }
+
+  // الرصيد المتاح من السلفة (يظهر تحت المبلغ في النقد والإيداع)
+  bool _availLoaded = false;
+  bool _capped = false;
+  num _avail = 0;
+
+  Future<void> _loadAvail() async {
+    try {
+      final r = await supabase.rpc('my_allowance');
+      if (r is List && r.isNotEmpty) {
+        final m = Map<String, dynamic>.from(r.first as Map);
+        if (mounted) {
+          setState(() {
+            _capped = m['monthly_cap'] != null;
+            _avail = toNum(m['available'] ?? 0);
+            _availLoaded = true;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Widget _availLine() {
+    if (!_availLoaded || _general || _helper) return const SizedBox.shrink();
+    final amt = num.tryParse(latinDigitsOf(_amount.text).replaceAll(',', '').trim());
+    final over = _capped && amt != null && amt > _avail;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, right: 4, left: 4),
+      child: Row(children: [
+        Icon(Icons.account_balance_wallet_outlined,
+            size: 16,
+            color: over ? const Color(0xFFDC2626) : const Color(0xFF9A7818)),
+        const SizedBox(width: 6),
+        const Text('الرصيد المتاح من السلفة: ',
+            style: TextStyle(fontSize: 12.5, color: Color(0xFF6B7280))),
+        Text(_capped ? '${formatAmount(_avail < 0 ? 0 : _avail)} ر.ي' : 'بدون سقف',
+            style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: over ? const Color(0xFFDC2626) : brandDark)),
+        if (over) ...[
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text('المبلغ أكبر من المتاح',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFDC2626))),
+          ),
+        ],
+      ]),
+    );
   }
 
   /// من يملك صلاحية الاعتماد (بأسمائهم المسجلة)
@@ -839,6 +929,67 @@ class _NewRequestSheetState extends State<NewRequestSheet> {
       if (!mounted) return;
       setState(() {
         _wallets = [for (final r in rows) '${r['name']}'];
+      });
+    } catch (_) {}
+  }
+
+  /// يفتح جهات الاتصال لاختيار رقم (بدون صلاحية قراءة كاملة للجهات)
+  Future<void> _pickContact() async {
+    try {
+      final c = await FlutterNativeContactPicker().selectContact();
+      if (c == null || !mounted) return;
+      final nums = [
+        for (final p in (c.phoneNumbers ?? <String>[]))
+          if (p.trim().isNotEmpty) p.trim()
+      ];
+      if (nums.isEmpty) {
+        setState(() => _error = 'جهة الاتصال بلا رقم هاتف');
+        return;
+      }
+      var pick = nums.first;
+      if (nums.length > 1) {
+        final r = await showModalBottomSheet<String>(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: ListView(shrinkWrap: true, children: [
+              for (final n in nums)
+                ListTile(
+                    leading: const Icon(Icons.phone_outlined),
+                    title: Text(n, textDirection: TextDirection.ltr),
+                    onTap: () => Navigator.pop(ctx, n)),
+            ]),
+          ),
+        );
+        if (r == null) return;
+        pick = r;
+      }
+      var d = latinDigitsOf(pick).replaceAll(RegExp(r'[^0-9]'), '');
+      if (d.startsWith('00967')) d = d.substring(5);
+      if (d.startsWith('967') && d.length == 12) d = d.substring(3);
+      if (mounted) {
+        setState(() {
+          _number.text = d;
+          _prefilled = false;
+          _error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذّر فتح جهات الاتصال');
+    }
+  }
+
+  Future<void> _fillMyPhone() async {
+    try {
+      final p = await supabase
+          .from('profiles')
+          .select('phone')
+          .eq('id', supabase.auth.currentUser!.id)
+          .single();
+      final ph = '${p['phone'] ?? ''}'.trim();
+      if (!mounted || ph.isEmpty) return;
+      setState(() {
+        _number.text = ph;
+        _prefilled = false;
       });
     } catch (_) {}
   }
@@ -1171,6 +1322,7 @@ class _NewRequestSheetState extends State<NewRequestSheet> {
             _label('المبلغ'),
             TextField(
               controller: _amount,
+              onChanged: (_) => setState(() {}),
               keyboardType: TextInputType.number,
               textDirection: TextDirection.ltr,
               style: amountStyle,
@@ -1189,6 +1341,7 @@ class _NewRequestSheetState extends State<NewRequestSheet> {
                 ),
               ),
             ),
+            _availLine(),
             if (_deposit) ...[
               const SizedBox(height: 12),
               _label(
@@ -1204,7 +1357,24 @@ class _NewRequestSheetState extends State<NewRequestSheet> {
                   if (_prefilled) setState(() => _prefilled = false);
                 },
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                decoration: brandDecPlain(gold: true),
+                decoration: brandDecPlain(
+                  gold: true,
+                  suffix: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'اختيار من جهات الاتصال',
+                      icon: const Icon(Icons.contacts_outlined,
+                          color: Color(0xFF9A7818)),
+                      onPressed: _pickContact,
+                    ),
+                    if (!_helper)
+                      IconButton(
+                        tooltip: 'رقم حسابي',
+                        icon: const Icon(Icons.phone_android,
+                            color: Color(0xFF9A7818)),
+                        onPressed: _fillMyPhone,
+                      ),
+                  ]),
+                ),
               ),
               if (_prefilled)
                 const Padding(
@@ -1299,6 +1469,9 @@ class _ColleaguePasswordDialogState extends State<_ColleaguePasswordDialog> {
           const SizedBox(height: 12),
           TextField(
             controller: _c,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+            ],
             autofocus: true,
             obscureText: !_show,
             autocorrect: false,

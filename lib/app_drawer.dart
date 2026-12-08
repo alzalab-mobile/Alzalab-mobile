@@ -3,15 +3,18 @@ import 'update_service.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'app_lock.dart' show AppLock, AppLockController, AppLockTile;
 import 'app_state.dart' show can;
 import 'helper_page.dart';
 import 'logo_data.dart';
+import 'returns_page.dart' show SystemDataPage;
 import 'main.dart';
+import 'push_service.dart';
 import 'register_page.dart' show passwordRegex, passwordRule;
-import 'salaries_page.dart';
-import 'staff_entries_page.dart';
+import 'employees_hub.dart';
 import 'statement_page.dart';
 import 'suggestions_page.dart';
 import 'users_admin_page.dart';
@@ -130,17 +133,18 @@ class AppDrawer extends StatelessWidget {
                         context,
                         StatementPage(role: '${profile['role']}', name: name)),
                   ),
-                  if (can('entries_add'))
+                  if (canOpenEmployeesHub())
                     ListTile(
-                      leading: const Icon(Icons.post_add_outlined),
-                      title: const Text('إضافة قيد لموظف'),
-                      onTap: () => _go(context, const AddStaffEntryPage()),
+                      leading: const Icon(Icons.badge_outlined),
+                      title: const Text('إدارة الموظفين'),
+                      onTap: () => _go(context,
+                          EmployeesHubPage(role: '${profile['role']}')),
                     ),
-                  if (can('salaries_manage'))
+                  if (can('sysdata_view'))
                     ListTile(
-                      leading: const Icon(Icons.payments_outlined),
-                      title: const Text('الرواتب'),
-                      onTap: () => _go(context, const SalariesPage()),
+                      leading: const Icon(Icons.storage_outlined),
+                      title: const Text('بيانات النظام'),
+                      onTap: () => _go(context, const SystemDataPage()),
                     ),
                   if (can('help_colleague'))
                     ListTile(
@@ -195,12 +199,24 @@ class AppDrawer extends StatelessWidget {
             ),
             const Divider(height: 1),
             ListTile(
+              leading: const Icon(Icons.lock_outline, color: Color(0xFF9A7818)),
+              title: const Text('قفل الجلسة'),
+              onTap: () {
+                Navigator.of(context).pop();
+                AppLock.lockSession(context);
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.logout, color: Color(0xFFB91C1C)),
               title: const Text('تسجيل الخروج',
                   style: TextStyle(color: Color(0xFFB91C1C))),
               onTap: () {
                 Navigator.of(context).pop();
-                supabase.auth.signOut();
+                () async {
+                  await PushService.instance.unregister();
+                  AppLockController.instance.reset();
+                  await supabase.auth.signOut();
+                }();
               },
             ),
             Padding(
@@ -232,14 +248,7 @@ class AccountPage extends StatefulWidget {
 
 class _AccountPageState extends State<AccountPage> {
   late String? _avatar = widget.profile['avatar'] as String?;
-  final _newPass = TextEditingController();
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _newPass.dispose();
-    super.dispose();
-  }
 
   void _msg(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -267,26 +276,150 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _changePass() async {
-    final p = _newPass.text.trim();
-    if (!passwordRegex.hasMatch(p)) {
-      _msg('كلمة المرور: $passwordRule');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      await supabase.rpc('change_my_password', params: {'p_password': p});
-      try {
-        if (await secureStorage.read(key: 'pass') != null) {
-          await secureStorage.write(key: 'pass', value: p);
-        }
-      } catch (_) {}
-      _newPass.clear();
-      if (mounted) _msg('تم تغيير كلمة المرور');
-    } catch (e) {
-      if (mounted) _msg(errText(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    final oldC = TextEditingController();
+    final newC = TextEditingController();
+    final repC = TextEditingController();
+    String? err;
+    bool busy = false;
+    bool hide = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: StatefulBuilder(builder: (ctx, setS) {
+          InputDecoration dec(String l, {String? helper}) => InputDecoration(
+                labelText: l,
+                helperText: helper,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              );
+          return AlertDialog(
+            title: const Text('تغيير كلمة المرور'),
+            content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  controller: oldC,
+                  obscureText: hide,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textDirection: TextDirection.ltr,
+                  decoration: dec('كلمة المرور الحالية'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: newC,
+                  obscureText: hide,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textCapitalization: TextCapitalization.none,
+                  textDirection: TextDirection.ltr,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                  ],
+                  decoration: dec('كلمة المرور الجديدة',
+                      helper: 'حروف إنجليزية أو أرقام فقط، ولا تقل عن 5'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: repC,
+                  obscureText: hide,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textCapitalization: TextCapitalization.none,
+                  textDirection: TextDirection.ltr,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                  ],
+                  decoration: dec('تأكيد كلمة المرور الجديدة'),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => setS(() => hide = !hide),
+                    icon: Icon(hide ? Icons.visibility : Icons.visibility_off,
+                        size: 18),
+                    label: Text(hide ? 'إظهار' : 'إخفاء'),
+                  ),
+                ),
+                if (err != null)
+                  Text(err!,
+                      style: const TextStyle(
+                          color: Color(0xFFB91C1C), fontSize: 12.5)),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(ctx, false),
+                  child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final o = oldC.text;
+                        final n = newC.text.trim();
+                        if (o.isEmpty) {
+                          return setS(() => err = 'اكتب كلمة المرور الحالية');
+                        }
+                        if (!passwordRegex.hasMatch(n)) {
+                          return setS(() => err = 'كلمة المرور: $passwordRule');
+                        }
+                        if (n != repC.text.trim()) {
+                          return setS(() => err = 'تأكيد كلمة المرور غير مطابق');
+                        }
+                        if (n == o) {
+                          return setS(() => err =
+                              'كلمة المرور الجديدة مطابقة للحالية');
+                        }
+                        setS(() {
+                          busy = true;
+                          err = null;
+                        });
+                        try {
+                          // التحقق من كلمة المرور الحالية
+                          final email = supabase.auth.currentUser?.email;
+                          if (email == null) throw 'no email';
+                          try {
+                            await supabase.auth
+                                .signInWithPassword(email: email, password: o);
+                          } catch (_) {
+                            setS(() {
+                              busy = false;
+                              err = 'كلمة المرور الحالية غير صحيحة';
+                            });
+                            return;
+                          }
+                          await supabase
+                              .rpc('change_my_password', params: {'p_password': n});
+                          try {
+                            if (await secureStorage.read(key: 'pass') != null) {
+                              await secureStorage.write(key: 'pass', value: n);
+                            }
+                          } catch (_) {}
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (e) {
+                          setS(() {
+                            busy = false;
+                            err = errText(e);
+                          });
+                        }
+                      },
+                child: busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('حفظ'),
+              ),
+            ],
+          );
+        }),
+      ),
+    );
+    oldC.dispose();
+    newC.dispose();
+    repC.dispose();
+    if (ok == true && mounted) _msg('تم تغيير كلمة المرور');
   }
 
   @override
@@ -329,32 +462,22 @@ class _AccountPageState extends State<AccountPage> {
             child: Text('$role • $phone',
                 style: const TextStyle(color: Color(0xFF5B6572))),
           ),
-          const SizedBox(height: 28),
-          const Text('تغيير كلمة المرور',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _newPass,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            textCapitalization: TextCapitalization.none,
-            textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              labelText: 'كلمة المرور الجديدة',
-              helperText: 'حرفان + 4 أو 5 أرقام + رمز واحد اختياري',
-              border: OutlineInputBorder(),
-              filled: true,
-              fillColor: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: FilledButton(
-              onPressed: _busy ? null : _changePass,
-              child: const Text('حفظ كلمة المرور'),
-            ),
+          const SizedBox(height: 20),
+          Card(
+            elevation: 0,
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              const AppLockTile(),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.lock_reset_outlined),
+                title: const Text('تغيير كلمة المرور'),
+                subtitle: const Text('تُطلب كلمتك الحالية ثم الجديدة مرتين',
+                    style: TextStyle(fontSize: 12)),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: _busy ? null : _changePass,
+              ),
+            ]),
           ),
         ],
       ),

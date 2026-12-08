@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'brand_tabs.dart';
 import 'main.dart' show supabase;
+import 'push_service.dart';
 import 'utils.dart';
 
 // ألوان تمييز الرسائل: العامة ذهبية، الخاصة زرقاء
@@ -95,6 +96,7 @@ class _PrivateTab extends StatefulWidget {
 class _PrivateTabState extends State<_PrivateTab> {
   List<Map<String, dynamic>> _users = [];
   Map<String, int> _unread = {};
+  Map<String, DateTime> _lastAt = {}; // آخر رسالة مع كل مستخدم
   bool _loading = true;
 
   @override
@@ -145,6 +147,20 @@ class _PrivateTabState extends State<_PrivateTab> {
         if (s != null) m['$s'] = (m['$s'] ?? 0) + 1;
       }
       _unread = m;
+      final all = await supabase
+          .from('messages')
+          .select('sender_id, recipient_id, created_at')
+          .eq('is_general', false)
+          .or('sender_id.eq.$me,recipient_id.eq.$me')
+          .order('created_at', ascending: false)
+          .limit(1500);
+      final last = <String, DateTime>{};
+      for (final r in all) {
+        final other = '${r['sender_id']}' == me ? '${r['recipient_id']}' : '${r['sender_id']}';
+        final t = DateTime.tryParse('${r['created_at']}');
+        if (t != null && !last.containsKey(other)) last[other] = t;
+      }
+      _lastAt = last;
     } catch (_) {}
     if (mounted) setState(() {});
   }
@@ -165,9 +181,16 @@ class _PrivateTabState extends State<_PrivateTab> {
         .where((u) => q.isEmpty || '${u['full_name']}'.contains(q))
         .toList()
       ..sort((a, b) {
-        final ua = _unread['${a['id']}'] ?? 0;
-        final ub = _unread['${b['id']}'] ?? 0;
-        if (ua != ub) return ub.compareTo(ua);
+        final ta = _lastAt['${a['id']}'];
+        final tb = _lastAt['${b['id']}'];
+        if (ta != null && tb != null) {
+          final c = tb.compareTo(ta); // الأحدث أولاً
+          if (c != 0) return c;
+        } else if (ta != null) {
+          return -1;
+        } else if (tb != null) {
+          return 1;
+        }
         return '${a['full_name']}'.compareTo('${b['full_name']}');
       });
     return Column(
@@ -348,6 +371,7 @@ class _ChatState extends State<_Chat> {
       // وضع علامة القراءة
       if (_general) {
         await supabase.rpc('mark_general_read');
+        PushService.instance.dismissEverywhere('msg:general', tab: 'messages');
       } else if (_rows.any((r) => r['sender_id'] == widget.otherId && r['read_at'] == null)) {
         await supabase
             .rpc('mark_conversation_read', params: {'p_other': widget.otherId});

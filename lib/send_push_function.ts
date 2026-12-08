@@ -113,17 +113,29 @@ function compose(it: Item): { title: string; body: string } {
         body: "أفاد " + (who) + " بأنه لم يستلم «" + (String(p.title ?? "")) + "». راجع الأمر.",
       };
     case "staff_entry": {
-      const names: Record<string, string> = { bonus: "إضافي", penalty: "خصم", installment: "قسط سلفة" };
+      const names: Record<string, string> = {
+        bonus: "إضافي", penalty: "خصم", installment: "قسط سلفة",
+        journal_debit: "قيد مدين", journal_credit: "قيد دائن",
+        salary_part: "دفعة راتب", salary_proof: "إثبات راتب",
+      };
       const k = String(p.kind ?? "");
       const nm = names[k] ?? "قيد";
       const act = String(p.action ?? "add");
       const void_ = act === "void" || act === "delete";
       const desc = String(p.desc ?? "").trim();
-      const what = k === "bonus" ? "أُضيف لحسابك إضافي بمبلغ "
-        : (k === "penalty" ? "سُجّل عليك خصم بمبلغ " : "سُجّل لحسابك قسط سلفة بمبلغ ");
+      const whats: Record<string, string> = {
+        bonus: "أُضيف لحسابك إضافي بمبلغ ",
+        penalty: "سُجّل عليك خصم بمبلغ ",
+        installment: "سُجّل لحسابك قسط سلفة بمبلغ ",
+        journal_debit: "سُجّل عليك قيد مدين بمبلغ ",
+        journal_credit: "سُجّل لك قيد دائن بمبلغ ",
+        salary_part: "أُنزل لحسابك قسط من راتبك بمبلغ ",
+        salary_proof: "أُثبت راتبك الشهري بمبلغ ",
+      };
+      const what = whats[k] ?? "سُجّل لحسابك قيد بمبلغ ";
       return {
-        title: void_ ? ("حذف قيد " + nm) : (act === "edit" ? ("تعديل قيد " + nm) : ("قيد جديد: " + nm)),
-        body: (void_ ? ("حُذف قيد " + nm + " بمبلغ " + amt)
+        title: void_ ? ("إلغاء " + nm) : (act === "edit" ? ("تعديل قيد " + nm) : ("قيد جديد: " + nm)),
+        body: (void_ ? ("أُلغي " + nm + " بمبلغ " + amt)
           : (act === "edit" ? ("عُدّل قيد " + nm + " ليصبح بمبلغ " + amt) : (what + amt))) + (desc ? " - " + desc : "") + ".",
       };
     }

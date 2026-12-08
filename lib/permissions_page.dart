@@ -227,17 +227,24 @@ const _permSections = <_PermSection>[
     'phones_cash', 'phones_edit', 'phones_accounts',
   ]),
   _PermSection('مرتجعات الموردين', Icons.assignment_return_outlined, [
-    'returns_view', 'returns_edit', 'returns_lists',
+    'returns_view', 'returns_create', 'returns_edit', 'returns_delete', 'returns_transfer',
+    'returns_lists', 'returns_process',
   ]),
   _PermSection('المصاريف الدورية', Icons.event_repeat_outlined, [
     'periodic_view', 'periodic_manage', 'periodic_disburse',
+    'cash_periodic_delete', 'periodic_pay_edit',
   ]),
   _PermSection('الرواتب وقيود الموظفين', Icons.payments_outlined, [
-    'salaries_manage', 'entries_add', 'entries_view_all', 'entries_edit',
-    'entries_delete',
+    'salaries_manage', 'entries_add', 'entries_journal', 'entries_voucher', 'entries_view_all',
+    'entries_edit', 'entries_delete',
   ]),
   _PermSection('المشتريات', Icons.shopping_cart_outlined, [
     'purchases_view', 'purchases_edit', 'purchases_cost',
+  ]),
+  _PermSection('بيانات النظام', Icons.storage_outlined, [
+    'sysdata_view', 'sysdata_source', 'sysdata_suppliers', 'sysdata_customers',
+    'sysdata_catalog', 'sysdata_import', 'sysdata_rename',
+    'suppliers_link', 'suppliers_all',
   ]),
   _PermSection('إدارة النظام', Icons.settings_outlined, [
     'manage_users',

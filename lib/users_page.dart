@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'app_drawer.dart';
@@ -45,6 +46,16 @@ class _UsersPageState extends State<UsersPage> {
   void _reload() => setState(() {
       _future = _load();
     });
+
+  Future<void> _showDeleted() async {
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const Directionality(
+          textDirection: TextDirection.rtl, child: _DeletedUsersSheet()),
+    );
+    if (changed == true) _reload();
+  }
 
   Future<void> _openForm([Map<String, dynamic>? user]) async {
     if (_myRole == 'deputy' && user != null && user['role'] == 'manager') {
@@ -98,9 +109,19 @@ class _UsersPageState extends State<UsersPage> {
             },
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-              itemCount: users.length,
+              itemCount: users.length + (_myRole == 'manager' ? 1 : 0),
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
+                if (i == users.length) {
+                  return Align(
+                    alignment: Alignment.center,
+                    child: TextButton.icon(
+                      onPressed: _showDeleted,
+                      icon: const Icon(Icons.restore_from_trash_outlined),
+                      label: const Text('المستخدمون المحذوفون (استعادة)'),
+                    ),
+                  );
+                }
                 final u = users[i];
                 final active = u['active'] != false;
                 return Card(
@@ -111,8 +132,7 @@ class _UsersPageState extends State<UsersPage> {
                     title: Text('${u['full_name'] ?? ''}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
-                        '${roleNames[u['role']] ?? u['role']} • ${u['phone'] ?? ''}'
-                        '${u['monthly_cap'] != null ? ' • سقف ${formatAmount(num.parse('${u['monthly_cap']}'))} ر.ي' : ''}'),
+                        '${roleNames[u['role']] ?? u['role']} • ${u['phone'] ?? ''}'),
                     trailing: active
                         ? const Icon(Icons.edit_outlined)
                         : const Chip(label: Text('معطّل')),
@@ -143,11 +163,6 @@ class _UserFormState extends State<_UserForm> {
   late final _phone =
       TextEditingController(text: '${widget.user?['phone'] ?? ''}');
   final _pass = TextEditingController();
-  late final _cap = TextEditingController(
-      text: widget.user?['monthly_cap'] == null
-          ? ''
-          : formatAmount(num.parse('${widget.user!['monthly_cap']}'))
-              .replaceAll(',', ''));
   late String _role = (widget.user?['role'] as String?) ?? 'employee';
   late bool _active = widget.user?['active'] != false;
   bool _busy = false;
@@ -160,7 +175,6 @@ class _UserFormState extends State<_UserForm> {
     _name.dispose();
     _phone.dispose();
     _pass.dispose();
-    _cap.dispose();
     super.dispose();
   }
 
@@ -171,19 +185,7 @@ class _UserFormState extends State<_UserForm> {
       setState(() => _error = 'أدخل اسم المستخدم');
       return;
     }
-    const ar = '٠١٢٣٤٥٦٧٨٩';
-    var capText = _cap.text.trim().replaceAll(',', '');
-    for (var i = 0; i < ar.length; i++) {
-      capText = capText.replaceAll(ar[i], '$i');
-    }
-    num? cap;
-    if (capText.isNotEmpty) {
-      cap = num.tryParse(capText);
-      if (cap == null || cap < 0) {
-        setState(() => _error = 'السقف الشهري غير صحيح');
-        return;
-      }
-    }
+    const num? cap = null; // السقف صار بالصلاحيات (تجاوز السقف) فقط
     setState(() {
       _busy = true;
       _error = null;
@@ -306,6 +308,9 @@ class _UserFormState extends State<_UserForm> {
             const SizedBox(height: 12),
             TextField(
               controller: _pass,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+              ],
               autocorrect: false,
               enableSuggestions: false,
               textCapitalization: TextCapitalization.none,
@@ -313,23 +318,12 @@ class _UserFormState extends State<_UserForm> {
               decoration: InputDecoration(
                 labelText: _isEdit
                     ? 'كلمة مرور جديدة (اتركها فارغة بدون تغيير)'
-                    : 'كلمة المرور (حرفان + 4-5 أرقام + رمز اختياري)',
+                    : 'كلمة المرور (حروف إنجليزية أو أرقام، 5 فأكثر)',
                 isDense: true,
                 border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _cap,
-              keyboardType: TextInputType.number,
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
-                labelText: 'تفعيل السقف: اكتب أي رقم (مثلاً 1) — فارغ = بدون سقف',
-                helperText: 'السقف الفعلي يساوي رصيد الموظف الدائن (الإضافي والأقساط)',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
             if (_isEdit)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -368,7 +362,113 @@ class _UserFormState extends State<_UserForm> {
                   label: const Text('حذف المستخدم'),
                 ),
               ),
+            SizedBox(height: 56 + MediaQuery.of(context).padding.bottom),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// قائمة المستخدمين المحذوفين (المخفيين) مع زر استعادة.
+class _DeletedUsersSheet extends StatefulWidget {
+  const _DeletedUsersSheet();
+  @override
+  State<_DeletedUsersSheet> createState() => _DeletedUsersSheetState();
+}
+
+class _DeletedUsersSheetState extends State<_DeletedUsersSheet> {
+  List<Map<String, dynamic>>? _rows;
+  String? _err;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await supabase.rpc('deleted_users_list');
+      if (!mounted) return;
+      setState(() => _rows = (r as List).cast<Map<String, dynamic>>());
+    } catch (e) {
+      if (mounted) setState(() => _err = errText(e));
+    }
+  }
+
+  Future<void> _restore(Map<String, dynamic> u) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'استعادة المستخدم',
+      message: 'سيعود «${u['full_name']}» إلى القوائم ويستطيع الدخول بكلمة مروره '
+          'السابقة (يمكنك تغييرها من شاشة تعديله).',
+      confirmText: 'استعادة',
+    );
+    if (!ok) return;
+    try {
+      await supabase.rpc('manager_restore_user', params: {'p_user': u['id']});
+      _changed = true;
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تمت استعادة المستخدم')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errText(e))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (!didPop) Navigator.of(context).pop(_changed);
+      },
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('المستخدمون المحذوفون',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            if (_err != null)
+              Text(_err!, style: const TextStyle(color: Color(0xFFB91C1C)))
+            else if (_rows == null)
+              const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: CircularProgressIndicator())
+            else if (_rows!.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text(
+                      'لا يوجد مستخدمون مخفيون.\nمن حُذف نهائياً (بلا عمليات) يمكن لرقمه التسجيل من جديد.',
+                      textAlign: TextAlign.center))
+            else
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  for (final u in _rows!)
+                    Card(
+                      child: ListTile(
+                        title: Text('${u['full_name'] ?? ''}'),
+                        subtitle: Text(
+                            '${roleNames[u['role']] ?? u['role']} • ${u['phone'] ?? ''}'),
+                        trailing: FilledButton(
+                            onPressed: () => _restore(u),
+                            child: const Text('استعادة')),
+                      ),
+                    ),
+                ]),
+              ),
+          ]),
         ),
       ),
     );

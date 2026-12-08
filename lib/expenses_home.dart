@@ -122,11 +122,8 @@ class _ExpensesHomeState extends State<ExpensesHome> {
       tabs.add(const Tab(text: 'كشف حسابي'));
       views.add(MyStatementTab(name: widget.name));
     }
-    if (can('entries_view_all')) {
-      keys.add('entries');
-      tabs.add(const Tab(text: 'القيود'));
-      views.add(const StaffEntriesTab());
-    } else if (can('tab_statement')) {
+    // قيود الموظفين الكاملة انتقلت إلى «إدارة الموظفين»؛ هنا يبقى «العمليات» لمن ليس لديه عرض كل القيود
+    if (!can('entries_view_all') && can('tab_statement')) {
       keys.add('entries');
       tabs.add(const Tab(text: 'العمليات'));
       views.add(StaffOperationsTab(name: widget.name));

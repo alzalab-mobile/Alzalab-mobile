@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_state.dart' show can;
 import 'brand.dart';
 import 'main.dart';
 import 'utils.dart';
@@ -11,6 +12,16 @@ class ItemsSrcInfo {
   final int active;
   final List<Map<String, dynamic>> sources;
   ItemsSrcInfo(this.active, this.sources);
+  /// آخر تحديث للقاعدة النشطة (أو null)
+  DateTime? updatedOf(int src) {
+    for (final s in sources) {
+      if (toNum(s['s_src']).toInt() == src && s['s_updated'] != null) {
+        return DateTime.tryParse('${s['s_updated']}')?.toLocal();
+      }
+    }
+    return null;
+  }
+
   String get name {
     for (final s in sources) {
       if (toNum(s['s_src']).toInt() == active) return '${s['s_name']}';
@@ -73,12 +84,18 @@ class _SourceChipState extends State<SourceChip> {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: brandGold),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.storage_outlined, size: 14, color: fg),
-        const SizedBox(width: 4),
-        Text(i.name,
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w900, color: fg)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.storage_outlined, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Text(i.name,
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w900, color: fg)),
+        ]),
+        if (i.updatedOf(i.active) != null)
+          Text('آخر تحديث ${formatDateOnly(i.updatedOf(i.active)!)}',
+              style: TextStyle(
+                  fontSize: 9.5, color: fg.withOpacity(0.75), height: 1.1)),
       ]),
     );
   }
@@ -200,7 +217,7 @@ class _SourceTileState extends State<SourceTile> {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => _choose(toNum(s['s_src']).toInt()),
-                  onLongPress: () => _rename(s),
+                  onLongPress: can('sysdata_rename') ? () => _rename(s) : null,
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
@@ -219,6 +236,14 @@ class _SourceTileState extends State<SourceTile> {
                               color: s['s_active'] == true
                                   ? Colors.white70
                                   : const Color(0xFF6B7280))),
+                      if (s['s_updated'] != null)
+                        Text(
+                            'آخر تحديث ${formatDateOnly(DateTime.parse('${s['s_updated']}').toLocal())}',
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                color: s['s_active'] == true
+                                    ? Colors.white60
+                                    : const Color(0xFF8A93A0))),
                     ]),
                   ),
                 ),
@@ -227,7 +252,7 @@ class _SourceTileState extends State<SourceTile> {
             ],
           ]),
         const SizedBox(height: 6),
-        const Text('اضغط مطولًا على اسم القاعدة لتعديله',
+        if (can('sysdata_rename')) const Text('اضغط مطولًا على اسم القاعدة لتعديله',
             style: TextStyle(fontSize: 11, color: Color(0xFF9CA3AF))),
       ]),
     );

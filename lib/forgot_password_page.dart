@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'brand.dart';
@@ -239,6 +240,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       'كلمة المرور الجديدة',
                       TextField(
                         controller: _pass,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                        ],
                         obscureText: !_show,
                         autocorrect: false,
                         enableSuggestions: false,
@@ -246,7 +250,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                         decoration: brandDec(
                           Icons.key_outlined,
-                          hint: '••••••••',
+                          hint: 'اكتب كلمة المرور الجديدة',
                           suffix: IconButton(
                             icon: Icon(_show
                                 ? Icons.visibility_off_outlined

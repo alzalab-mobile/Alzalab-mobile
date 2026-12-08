@@ -30,6 +30,34 @@ class _PeriodicTabState extends State<PeriodicTab>
   bool _loading = true;
   Object? _err;
   final Set<String> _busy = {};
+  DateTime _day = DateTime.now();
+
+  bool get _isToday {
+    final n = DateTime.now();
+    return _day.year == n.year && _day.month == n.month && _day.day == n.day;
+  }
+
+  String get _dayIso =>
+      '${_day.year}-${_day.month.toString().padLeft(2, '0')}-${_day.day.toString().padLeft(2, '0')}';
+
+  /// الأيام السابقة: متاحة لمن يملك صلاحية تعديل عمليات الصرف
+  bool get _canPast => can('periodic_pay_edit') || can('periodic_manage');
+
+  Future<void> _pickDay() async {
+    final d = await pickDayQuick(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) {
+      setState(() {
+        _day = d;
+        _loading = true;
+      });
+      _load();
+    }
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -49,7 +77,8 @@ class _PeriodicTabState extends State<PeriodicTab>
 
   Future<void> _load() async {
     try {
-      _items = _rows(await _sb.rpc('periodic_list'));
+      _items = _rows(await _sb.rpc('periodic_list',
+          params: _isToday ? null : {'p_date': _dayIso}));
       _err = null;
     } catch (e) {
       _err = e;
@@ -88,9 +117,64 @@ class _PeriodicTabState extends State<PeriodicTab>
       await _sb.rpc('periodic_disburse', params: {
         'p_item': it['p_id'],
         if (tmp != null) 'p_amount': tmp,
+        if (!_isToday) 'p_date': _dayIso,
       });
       _tempAmt.remove('${it['p_id']}');
     }, 'تم الصرف');
+  }
+
+  Future<void> _editPay(Map<String, dynamic> it) async {
+    final cur = toNum(it['p_today_amount'] ?? it['p_amount']);
+    final c = TextEditingController(
+        text: formatAmount(cur).replaceAll(',', ''));
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل مبلغ الصرف'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('«${it['p_title']}» — يُعدَّل المبلغ في كشف الصندوق وحساب المستخدم.',
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF5B6572))),
+          const SizedBox(height: 8),
+          TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'المبلغ (ر.ي)'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, c.text), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (res == null) return;
+    final v = num.tryParse(res.replaceAll(',', '').trim());
+    if (v == null || v <= 0) {
+      if (mounted) toastOf(context, 'أدخل مبلغاً صحيحاً', error: true);
+      return;
+    }
+    await _run(
+        'e${it['p_id']}',
+        () => _sb.rpc('periodic_pay_edit',
+            params: {'p_pay': it['p_today_id'], 'p_amount': v}),
+        'تم تعديل المبلغ');
+  }
+
+  Future<void> _deletePay(Map<String, dynamic> it) async {
+    final ok = await confirmDialog(context,
+        title: 'حذف عملية الصرف',
+        message:
+            'ستُحذف عملية صرف «${it['p_title']}» من كشف الصندوق وحساب المستخدم، ويمكن صرف البند من جديد.',
+        confirmText: 'حذف',
+        confirmColor: _red);
+    if (!ok) return;
+    await _run(
+        'r${it['p_id']}',
+        () => _sb.rpc('periodic_pay_delete', params: {'p_pay': it['p_today_id']}),
+        'تم حذف عملية الصرف');
   }
 
   Future<void> _confirm(Map<String, dynamic> it) => _run(
@@ -185,7 +269,7 @@ class _PeriodicTabState extends State<PeriodicTab>
     final paid = status != null;
     final blocked = it['p_blocked'] == true;
     final mine = it['p_mine'] == true;
-    final canPay = can('periodic_disburse');
+    final canPay = _isToday ? can('periodic_disburse') : _canPast;
     final pendingId = it['p_pending_id'];
     final tint = status == 'confirmed'
         ? const Color(0xFFF0FDF4)
@@ -296,7 +380,7 @@ class _PeriodicTabState extends State<PeriodicTab>
                 Expanded(
                   child: Text(
                       status == 'confirmed'
-                          ? 'تم الصرف اليوم'
+                          ? (_isToday ? 'تم الصرف اليوم' : 'تم الصرف في هذا التاريخ')
                           : status == 'disputed'
                               ? 'تم الصرف · المستخدم يقول لم أستلم'
                               : 'تم الصرف · بانتظار تأكيد الاستلام',
@@ -309,6 +393,25 @@ class _PeriodicTabState extends State<PeriodicTab>
                                   ? _green
                                   : brandGoldDark))),
                 ),
+                if (can('periodic_pay_edit') && it['p_today_id'] != null)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'تعديل المبلغ',
+                    icon: const Icon(Icons.edit_outlined,
+                        size: 20, color: Color(0xFF2563EB)),
+                    onPressed: _busy.contains('e${it['p_id']}')
+                        ? null
+                        : () => _editPay(it),
+                  ),
+                if (can('cash_periodic_delete') && it['p_today_id'] != null)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'حذف عملية الصرف',
+                    icon: const Icon(Icons.delete_outline, size: 20, color: _red),
+                    onPressed: _busy.contains('r${it['p_id']}')
+                        ? null
+                        : () => _deletePay(it),
+                  ),
               ],
             )
           else if (canPay && blocked)
@@ -345,7 +448,7 @@ class _PeriodicTabState extends State<PeriodicTab>
                 onPressed:
                     _busy.contains('d${it['p_id']}') ? null : () => _disburse(it),
                 icon: const Icon(Icons.payments_outlined, size: 22),
-                label: const Text('صرف اليوم'),
+                label: const Text('تم الصرف'),
               ),
             )
           else
@@ -405,13 +508,33 @@ class _PeriodicTabState extends State<PeriodicTab>
     );
   }
 
+  Widget _sectionHeader(String title, int n, Color c) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+                color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(9)),
+            child: Text('$title  ($n)',
+                style: TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.w900, color: c)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Divider(color: c.withOpacity(0.3), height: 1)),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final paidN = _items.where((e) => e['p_today_status'] != null).length;
+    final unpaid = _items.where((e) => e['p_today_status'] == null).toList();
+    final paidList = _items.where((e) => e['p_today_status'] != null).toList();
+    final paidN = paidList.length;
     num paidSum = 0;
     for (final e in _items) {
-      if (e['p_today_status'] != null) paidSum += toNum(e['p_amount']);
+      if (e['p_today_status'] != null) {
+        paidSum += toNum(e['p_today_amount'] ?? e['p_amount']);
+      }
     }
     return Column(
       children: [
@@ -427,7 +550,10 @@ class _PeriodicTabState extends State<PeriodicTab>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('مصاريف اليوم ${formatDateOnly(DateTime.now())}',
+                    Text(
+                        _isToday
+                            ? 'مصاريف اليوم ${formatDateOnly(_day)}'
+                            : 'مصاريف يوم ${formatDateOnly(_day)}',
                         style: const TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
@@ -439,6 +565,25 @@ class _PeriodicTabState extends State<PeriodicTab>
                   ],
                 ),
               ),
+              if (_canPast) ...[
+                if (!_isToday)
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _day = DateTime.now();
+                        _loading = true;
+                      });
+                      _load();
+                    },
+                    child: const Text('اليوم'),
+                  ),
+                IconButton(
+                  tooltip: 'اختيار تاريخ سابق',
+                  icon: const Icon(Icons.calendar_month_outlined,
+                      color: brandDark),
+                  onPressed: _pickDay,
+                ),
+              ],
               if (can('periodic_manage'))
                 IconButton(
                   tooltip: 'إدارة المصاريف الدورية',
@@ -470,11 +615,29 @@ class _PeriodicTabState extends State<PeriodicTab>
                                     style: TextStyle(color: Color(0xFF5B6572))),
                               )),
                             ])
-                          : ListView.builder(
+                          : ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                              itemCount: _items.length,
-                              itemBuilder: (_, i) => _card(_items[i]),
+                              children: [
+                                _sectionHeader('لم تُصرف بعد', unpaid.length,
+                                    const Color(0xFFB45309)),
+                                if (unpaid.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 10),
+                                    child: Center(
+                                        child: Text('تم صرف كل المصاريف اليوم',
+                                            style: TextStyle(
+                                                color: Color(0xFF16A34A),
+                                                fontWeight: FontWeight.w700))),
+                                  ),
+                                for (final it in unpaid) _card(it),
+                                if (paidList.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  _sectionHeader('تم صرفها', paidList.length,
+                                      const Color(0xFF15803D)),
+                                  for (final it in paidList) _card(it),
+                                ],
+                              ],
                             ),
                     ),
         ),

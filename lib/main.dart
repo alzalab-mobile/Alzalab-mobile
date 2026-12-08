@@ -7,20 +7,22 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_drawer.dart';
+import 'app_lock.dart';
 import 'app_state.dart';
 import 'brand.dart';
 import 'config.dart';
 import 'forgot_password_page.dart';
 import 'logo_data.dart';
 import 'messages_page.dart';
+import 'unbooked_entries.dart';
 import 'modules_home.dart';
 import 'notify_service.dart';
+import 'push_service.dart';
 import 'register_page.dart';
 import 'splash_page.dart';
 import 'users_admin_page.dart';
 import 'registrations_page.dart';
 import 'utils.dart';
-import 'push_service.dart';
 
 String? _cairoFamily;
 
@@ -153,7 +155,9 @@ class AuthGate extends StatelessWidget {
       stream: supabase.auth.onAuthStateChange,
       builder: (context, snapshot) {
         final session = supabase.auth.currentSession;
-        return session == null ? const LoginPage() : const HomePage();
+        return session == null
+            ? const LoginPage()
+            : const AppLockGate(child: HomePage());
       },
     );
   }
@@ -448,7 +452,7 @@ class _LoginPageState extends State<LoginPage> {
                                   fontWeight: FontWeight.w700, fontSize: 16),
                               decoration: brandDec(
                                 Icons.lock_outline,
-                                hint: '••••••••',
+                                hint: 'اكتب كلمة المرور',
                                 suffix: IconButton(
                                   icon: Icon(_showPass
                                       ? Icons.visibility_off_outlined
@@ -664,6 +668,25 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
             actions: [
+              if (data != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: IconButton(
+                    tooltip: 'قفل الجلسة',
+                    style: IconButton.styleFrom(
+                      backgroundColor: brandBg,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.lock_outline, color: brandDark),
+                    onPressed: () => AppLock.lockSession(context),
+                  ),
+                ),
+              if (data != null && can('book_accounting'))
+                const Padding(
+                  padding: EdgeInsetsDirectional.only(end: 6),
+                  child: UnbookedButton(),
+                ),
               if (data != null && can('messages_read'))
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
@@ -675,6 +698,7 @@ class _HomePageState extends State<HomePage> {
                   icon: const Icon(Icons.logout),
                   onPressed: () async {
                     await PushService.instance.unregister();
+                    AppLockController.instance.reset();
                     await supabase.auth.signOut();
                   },
                 ),

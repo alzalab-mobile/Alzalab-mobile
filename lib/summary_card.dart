@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'logo_data.dart';
 import 'main.dart' show supabase;
+import 'staff_schedule_page.dart' show runStaffSchedule;
 import 'utils.dart';
 
 /// بطاقة الملخص السريع في الصفحة الرئيسية (الأرقام مخفية افتراضياً)
@@ -37,7 +39,9 @@ class _Sum {
       this.salaryAvail});
 }
 
-class _SummaryCardState extends State<SummaryCard> {
+class _SummaryCardState extends State<SummaryCard>
+    with WidgetsBindingObserver {
+  Timer? _timer;
   late Future<_Sum> _future = _fetch();
   bool _show = false;
 
@@ -47,20 +51,44 @@ class _SummaryCardState extends State<SummaryCard> {
   void initState() {
     super.initState();
     appRefresh.addListener(_reload);
+    WidgetsBinding.instance.addObserver(this);
+    // تحديث دوري صامت: لتظهر عمليات الآخرين على حسابك دون إعادة فتح التطبيق
+    _timer = Timer.periodic(const Duration(seconds: 40), (_) => _silent());
+    runStaffSchedule().then((n) {
+      if (n > 0) appRefresh.value++;
+    });
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     appRefresh.removeListener(_reload);
     super.dispose();
   }
 
-  void _reload() {
-    if (!mounted) return;
-    setState(() {
-      _future = _fetch();
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _silent();
   }
+
+  bool _fetching = false;
+
+  /// تحديث بدون وميض: يُبقي الأرقام القديمة حتى تصل الجديدة
+  Future<void> _silent() async {
+    if (!mounted || _fetching) return;
+    _fetching = true;
+    try {
+      final f = _fetch();
+      await f;
+      if (mounted) setState(() => _future = f);
+    } catch (_) {
+    } finally {
+      _fetching = false;
+    }
+  }
+
+  void _reload() => _silent();
 
   Future<_Sum> _fetch() async {
     final me = supabase.auth.currentUser!.id;
@@ -93,7 +121,7 @@ class _SummaryCardState extends State<SummaryCard> {
       final reqs = await supabase
           .from('expense_requests')
           .select('amount')
-          .inFilter('kind', ['cash', 'deposit'])
+          .eq('kind', 'cash') // الإيداعات لا تدخل في حساب الصندوق النقدي
           .inFilter('status', ['disbursed', 'confirmed'])
           .gte('disbursed_at', dayStart);
       for (final r in reqs) {
@@ -106,6 +134,13 @@ class _SummaryCardState extends State<SummaryCard> {
       for (final r in gen) {
         t += toNum(r['amount']);
       }
+      try {
+        final per = await supabase
+            .rpc('periodic_user_cash', params: {'p_from': dayStart});
+        for (final r in (per as List)) {
+          t += toNum((r as Map)['c_amount']);
+        }
+      } catch (_) {}
       boxToday = t;
     }
     num bonus = 0, penalty = 0, installment = 0;
@@ -280,7 +315,7 @@ class _SummaryCardState extends State<SummaryCard> {
                     Container(width: 1, height: 36, color: const Color(0xFF2A3136)),
                     const SizedBox(width: 14),
                     _cell(
-                        'رصيدي المتاح',
+                        'رصيدي المتاح من السلفة',
                         d.available == null
                             ? 'بدون سقف'
                             : _v(formatAmount(d.available!)),

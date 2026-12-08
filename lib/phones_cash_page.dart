@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'desc_suggest.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'ops_actions.dart';
 import 'pdf_export.dart';
+import 'push_service.dart';
 import 'utils.dart';
 
 final _sb = Supabase.instance.client;
@@ -35,6 +37,25 @@ String _balText(num v) {
 }
 
 Color _balColor(num v) => v > 0 ? _green : (v < 0 ? _red : Colors.grey);
+
+String _two(int n) => n.toString().padLeft(2, '0');
+
+/// عنوان اليوم: «اليوم - 2026/12/04» أو «أمس - ...» أو التاريخ فقط
+String _dayLabel(DateTime d) {
+  final n = DateTime.now();
+  final t = DateTime(n.year, n.month, n.day);
+  final x = DateTime(d.year, d.month, d.day);
+  final diff = t.difference(x).inDays;
+  final s = '${d.year}/${_two(d.month)}/${_two(d.day)}';
+  if (diff == 0) return 'اليوم - $s';
+  if (diff == 1) return 'أمس - $s';
+  return s;
+}
+
+String _hm(Object? iso) {
+  final d = DateTime.tryParse('$iso')?.toLocal();
+  return d == null ? '' : '${_two(d.hour)}:${_two(d.minute)}';
+}
 
 Future<String?> _pickFrom(
     BuildContext context, String title, List<MapEntry<String, String>> items) {
@@ -98,6 +119,7 @@ class PcEntryTile extends StatefulWidget {
   final Map<String, dynamic> r;
   final bool showAccount; // في قائمة العمليات نعرض اسم الحساب
   final bool showBalance; // في الكشف نعرض الرصيد بعد القيد
+  final bool timeOnly; // في القوائم المجمّعة بالتاريخ نعرض الوقت فقط
   final bool canEdit;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -110,6 +132,7 @@ class PcEntryTile extends StatefulWidget {
     required this.onHistory,
     this.showAccount = false,
     this.showBalance = false,
+    this.timeOnly = false,
     this.canEdit = false,
   });
 
@@ -237,15 +260,16 @@ class _PcEntryTileState extends State<PcEntryTile> {
               child: Row(
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: _color.withOpacity(0.12),
-                      shape: BoxShape.circle,
+                      color: _color.withOpacity(0.10),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _color.withOpacity(0.25)),
                     ),
                     child: Icon(
                         _credit ? Icons.south_west : Icons.north_east,
-                        size: 18,
+                        size: 19,
                         color: _color),
                   ),
                   const SizedBox(width: 10),
@@ -253,13 +277,23 @@ class _PcEntryTileState extends State<PcEntryTile> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                                color: brandDark)),
+                        Row(children: [
+                          Flexible(
+                            child: Text(title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    color: brandDark)),
+                          ),
+                          if (widget.timeOnly) ...[
+                            const SizedBox(width: 6),
+                            Text('• ${_hm(r['e_at'])}',
+                                style: const TextStyle(
+                                    fontSize: 11, color: Color(0xFF9CA3AF))),
+                          ],
+                        ]),
                         if (widget.showAccount && other.isNotEmpty)
                           Text('إلى حساب: $other',
                               maxLines: 1,
@@ -268,27 +302,42 @@ class _PcEntryTileState extends State<PcEntryTile> {
                                   fontSize: 12, color: Color(0xFF5B6572))),
                         if (desc.isNotEmpty)
                           Text(desc,
-                              maxLines: _open ? 4 : 1,
+                              maxLines: _open ? 6 : 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 12, color: Color(0xFF374151))),
-                        Text(formatDateTime('${r['e_at']}'),
-                            style: const TextStyle(
-                                fontSize: 11, color: Color(0xFF9CA3AF))),
+                                  fontSize: 12.5, height: 1.4, color: Color(0xFF374151))),
+                        if (!widget.timeOnly)
+                          Text(formatDateTime('${r['e_at']}'),
+                              style: const TextStyle(
+                                  fontSize: 11, color: Color(0xFF9CA3AF))),
                       ],
                     ),
                   ),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('${_sideWord('${r['e_side']}')} ${formatAmount(amount)}',
+                      Text(formatAmount(amount),
                           style: TextStyle(
                               color: _color,
                               fontWeight: FontWeight.w900,
                               fontSize: 15)),
-                      Text(_curWord,
-                          style: const TextStyle(
-                              fontSize: 11, color: Color(0xFF5B6572))),
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(_curWord,
+                            style: const TextStyle(
+                                fontSize: 11, color: Color(0xFF9CA3AF))),
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                              color: _color.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(6)),
+                          child: Text(_sideWord('${r['e_side']}'),
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: _color)),
+                        ),
+                      ]),
                       if (widget.showBalance)
                         Text('الرصيد ${_balText(toNum(r['e_bal']))}',
                             style: TextStyle(
@@ -371,6 +420,10 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
   bool _loading = true;
   Object? _err;
   bool _reorder = false;
+  String? _accFilter; // تصفية العمليات بحساب
+  String _sideFilter = 'all'; // all / credit / debit
+  bool _searchOpen = false;
+  final _searchC = TextEditingController();
 
   // قائمة العمليات الأخيرة (10 في كل مرة)
   static const _opsPage = 10;
@@ -396,6 +449,7 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
   void dispose() {
     _opsCtl.dispose();
     _accCtl.dispose();
+    _searchC.dispose();
     super.dispose();
   }
 
@@ -488,174 +542,263 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
           MapEntry('دائن', formatAmount(credit)),
           MapEntry('الرصيد', _balText(credit - debit)),
         ],
-        headers: const ['التاريخ', 'البيان', 'إلى حساب', 'مدين', 'دائن', 'الرصيد'],
+        headers: const ['التاريخ', 'إلى حساب', 'البيان', 'مدين', 'دائن', 'الرصيد'],
         rows: [
           for (final r in rows)
             [
               formatDateTime('${r['e_at']}'),
-              '${r['e_desc']}',
               '${r['e_other']}',
+              '${r['e_desc']}',
               r['e_side'] == 'debit' ? formatAmount(toNum(r['e_amount'])) : '',
               r['e_side'] == 'credit' ? formatAmount(toNum(r['e_amount'])) : '',
               _balText(toNum(r['e_bal'])),
             ]
         ],
-        flex: const [2.2, 3.2, 2, 1.6, 1.6, 2],
+        flex: const [2.2, 2, 3.2, 1.6, 1.6, 2],
+        totalsRow: [
+          '',
+          '',
+          'الإجمالي',
+          formatAmount(debit),
+          formatAmount(credit),
+          _balText(credit - debit),
+        ],
+        balance: credit - debit,
         filename: 'statement_${fileStamp()}.pdf',
       );
     });
   }
 
-  Widget _quick(IconData icon, String label, Color color, VoidCallback onTap) =>
-      Expanded(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 21, color: color),
-                const SizedBox(height: 1),
-                Text(label, style: TextStyle(fontSize: 10, color: color)),
-              ],
-            ),
-          ),
+  // ---------------------------------------------------------- التصفية
+  bool get _filtersActive =>
+      _accFilter != null || _sideFilter != 'all' || _searchC.text.trim().isNotEmpty;
+
+  List<Map<String, dynamic>> get _shownOps {
+    final q = _searchC.text.trim().toLowerCase();
+    return _ops.where((r) {
+      if (_accFilter != null && '${r['e_acc']}' != _accFilter) return false;
+      if (_sideFilter != 'all' && '${r['e_side']}' != _sideFilter) return false;
+      if (q.isNotEmpty) {
+        final hay =
+            '${r['e_desc']} ${r['e_acc_name']} ${r['e_other']} ${r['e_amount']} ${r['e_no']}'
+                .toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  /// عند التصفية قد تكون الدفعة المحمّلة قليلة: نحمّل المزيد تلقائياً
+  Future<void> _fill() async {
+    var guard = 0;
+    while (mounted &&
+        _filtersActive &&
+        _opsMore &&
+        !_opsLoading &&
+        _shownOps.length < 10 &&
+        guard++ < 8) {
+      await _loadOps();
+    }
+  }
+
+  void _setFilters(VoidCallback f) {
+    setState(f);
+    _fill();
+  }
+
+  // ---------------------------------------------------------- بطاقات الحسابات
+  Widget _cardBalance(Map<String, dynamic> a) {
+    final bal = Map<String, dynamic>.from((a['a_bal'] ?? {}) as Map);
+    final lines = <Widget>[];
+    for (final c in _curCodes) {
+      final v = toNum(bal[c]);
+      if (v == 0) continue;
+      lines.add(Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(formatAmount(v.abs()),
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 19,
+                    color: _balColor(v))),
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                    color: _balColor(v).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(6)),
+                child: Text(v > 0 ? 'له' : 'عليه',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: _balColor(v))),
+              ),
+              const SizedBox(width: 5),
+              Text(_curShort[c]!,
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF9CA3AF))),
+            ]),
+          ],
         ),
+      ));
+    }
+    if (lines.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Text('الرصيد صفر',
+            style: TextStyle(fontSize: 13, color: Colors.grey)),
       );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: lines);
+  }
 
   Widget _accountCard(int i, Map<String, dynamic> a, bool manage) {
     final unread = toNum(a['a_unread']).toInt();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+    final selected = _accFilter == '${a['a_id']}';
+    final isDefault = a['a_default'] == true;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: _reorder
+          ? null
+          : () => _setFilters(
+              () => _accFilter = selected ? null : '${a['a_id']}'),
       child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: selected ? const Color(0xFFFBF6E6) : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-              color: a['a_default'] == true
-                  ? brandGold
-                  : const Color(0xFFE5E7EB)),
+              color: selected
+                  ? brandGoldDark
+                  : (isDefault ? brandGold : const Color(0xFFE5E7EB)),
+              width: selected ? 1.6 : 1),
         ),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(16)),
-              onTap: _reorder
-                  ? null
-                  : () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              PcStatementPage(account: a, accounts: _accs),
-                        ),
-                      );
-                      _load();
-                    },
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            Row(children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 5,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text('${a['a_name']}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 15,
-                                        color: brandDark)),
-                              ),
-                              if (unread > 0) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  constraints: const BoxConstraints(
-                                      minWidth: 22, minHeight: 22),
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 6),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFDC2626),
-                                    borderRadius: BorderRadius.circular(11),
-                                  ),
-                                  child: Text('$unread',
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w900)),
-                                ),
-                              ],
-                              if (a['a_default'] == true) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: brandGoldLight,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text('افتراضي',
-                                      style: TextStyle(
-                                          fontSize: 10, color: brandGoldDark)),
-                                ),
-                              ],
-                            ],
-                          ),
-                          if ('${a['a_user_name'] ?? ''}'.isNotEmpty)
-                            Text('مرتبط بـ ${a['a_user_name']}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: brandGoldDark)),
-                          if ('${a['a_note']}'.isNotEmpty)
-                            Text('${a['a_note']}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: Color(0xFF5B6572))),
-                          const SizedBox(height: 2),
-                          _balLines(a),
-                        ],
-                      ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                          color: brandDark.withOpacity(0.07),
+                          borderRadius: BorderRadius.circular(8)),
+                      child: Text('${a['a_name']}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15.5,
+                              color: brandDark)),
                     ),
-                    if (_reorder)
-                      Column(children: [
-                        IconButton(
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _move(i, -1),
-                            icon: const Icon(Icons.keyboard_arrow_up)),
-                        IconButton(
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _move(i, 1),
-                            icon: const Icon(Icons.keyboard_arrow_down)),
-                      ])
-                    else
-                      const Icon(Icons.chevron_left, color: Color(0xFF9CA3AF)),
+                    if (isDefault)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                            color: brandGoldLight,
+                            borderRadius: BorderRadius.circular(6)),
+                        child: const Text('افتراضي',
+                            style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: brandGoldDark)),
+                      ),
+                    if (unread > 0)
+                      Container(
+                        constraints:
+                            const BoxConstraints(minWidth: 20, minHeight: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(10)),
+                        child: Text('$unread',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900)),
+                      ),
                   ],
                 ),
               ),
-            ),
-            if (!_reorder) ...[
-              const Divider(height: 1, color: Color(0xFFF0F1F3)),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 6, 2),
-                child: Row(
-                  children: [
-                    _quick(Icons.picture_as_pdf_outlined, 'كشف PDF',
-                        const Color(0xFF5B6572), () => _accountPdf(a)),
-                    if (can('phones_cash'))
-                      _quick(Icons.add_circle_outline, 'إضافة قيد', _green,
-                          () => _addEntry(a)),
-                    if (manage) ...[
-                      _quick(Icons.edit_outlined, 'تعديل',
-                          const Color(0xFF1D4ED8), () => _editAccount(a)),
-                      _quick(Icons.delete_outline, 'حذف', _red,
-                          () => _deleteAccount(a)),
-                    ],
+              if (!_reorder)
+                PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  iconSize: 20,
+                  icon: const Icon(Icons.more_vert, color: Color(0xFF9CA3AF)),
+                  onSelected: (v) async {
+                    if (v == 'stmt') {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                PcStatementPage(account: a, accounts: _accs)),
+                      );
+                      _load();
+                    } else if (v == 'pdf') {
+                      _accountPdf(a);
+                    } else if (v == 'edit') {
+                      _editAccount(a);
+                    } else if (v == 'del') {
+                      _deleteAccount(a);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'stmt', child: Text('كشف الحساب')),
+                    const PopupMenuItem(value: 'pdf', child: Text('كشف PDF')),
+                    if (manage) const PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                    if (manage)
+                      const PopupMenuItem(
+                          value: 'del',
+                          child: Text('حذف', style: TextStyle(color: _red))),
                   ],
+                )
+              else
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  InkWell(
+                    onTap: () => _move(i, -1),
+                    child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.chevron_right, size: 22)),
+                  ),
+                  InkWell(
+                    onTap: () => _move(i, 1),
+                    child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.chevron_left, size: 22)),
+                  ),
+                ]),
+            ]),
+            if ('${a['a_user_name'] ?? ''}'.isNotEmpty)
+              Text('مرتبط بـ ${a['a_user_name']}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: brandGoldDark)),
+            _cardBalance(a),
+            if (!_reorder && can('phones_cash')) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 30,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: brandDark,
+                      backgroundColor: const Color(0xFFEFF4FF),
+                      padding: EdgeInsets.zero,
+                      side: const BorderSide(color: Color(0xFFBFD3FA)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => _addEntry(a),
+                    icon: const Icon(Icons.add, size: 16, color: Color(0xFF1D4ED8)),
+                    label: const Text('إضافة قيد',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  ),
                 ),
               ),
             ],
@@ -670,47 +813,241 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
       return const Padding(
           padding: EdgeInsets.all(24), child: Center(child: Text('لا توجد حسابات')));
     }
-    return Scrollbar(
-      controller: _accCtl,
-      thumbVisibility: true,
-      interactive: true,
-      child: ListView.builder(
-        controller: _accCtl,
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-        itemCount: _accs.length,
-        itemBuilder: (_, i) => _accountCard(i, _accs[i], manage),
+    final many = _accs.length > 2;
+    final cards = [
+      for (var i = 0; i < _accs.length; i++)
+        many
+            ? SizedBox(width: 178, child: _accountCard(i, _accs[i], manage))
+            : Expanded(child: _accountCard(i, _accs[i], manage)),
+    ];
+    Widget row(List<Widget> kids) {
+      final spaced = <Widget>[];
+      for (var i = 0; i < kids.length; i++) {
+        if (i > 0) spaced.add(const SizedBox(width: 10));
+        spaced.add(kids[i]);
+      }
+      if (!many && kids.length == 1) {
+        spaced.add(const SizedBox(width: 10));
+        spaced.add(const Expanded(child: SizedBox()));
+      }
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.account_balance_wallet_outlined,
+                size: 17, color: brandGoldDark),
+            const SizedBox(width: 6),
+            const Text('الحسابات النشطة',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF6B7280))),
+            const Spacer(),
+            if (_accFilter != null)
+              InkWell(
+                onTap: () => _setFilters(() => _accFilter = null),
+                child: const Text('عرض كل الحسابات',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1D4ED8))),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          many
+              ? SingleChildScrollView(
+                  controller: _accCtl,
+                  scrollDirection: Axis.horizontal,
+                  child: IntrinsicHeight(child: row(cards)),
+                )
+              : IntrinsicHeight(child: row(cards)),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------- العمليات
+  Widget _sideChip(String key, String label) {
+    final sel = _sideFilter == key;
+    final c = key == 'credit' ? _green : (key == 'debit' ? _red : brandDark);
+    return InkWell(
+      borderRadius: BorderRadius.circular(9),
+      onTap: () => _setFilters(() => _sideFilter = key),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: sel ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          boxShadow: sel
+              ? [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 3)]
+              : null,
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: sel ? c : const Color(0xFF6B7280))),
       ),
     );
   }
 
   Widget _opsPane() {
     final canEdit = can('phones_edit');
+    final shown = _shownOps;
+    // تجميع حسب اليوم
+    final flat = <Widget>[];
+    String? lastDay;
+    final counts = <String, int>{};
+    for (final r in shown) {
+      final d = DateTime.tryParse('${r['e_at']}')?.toLocal();
+      final k = d == null ? '' : _dayLabel(d);
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+    for (final r in shown) {
+      final d = DateTime.tryParse('${r['e_at']}')?.toLocal();
+      final k = d == null ? '' : _dayLabel(d);
+      if (k != lastDay) {
+        lastDay = k;
+        flat.add(Padding(
+          padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+          child: Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFE5E9EF),
+                  borderRadius: BorderRadius.circular(9)),
+              child: Text(k,
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF4B5563))),
+            ),
+            const Spacer(),
+            Text('${counts[k]} عمليات',
+                style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF))),
+          ]),
+        ));
+      }
+      flat.add(PcEntryTile(
+        key: ValueKey('op-${r['e_id']}'),
+        r: r,
+        showAccount: true,
+        timeOnly: true,
+        canEdit: canEdit,
+        onEdit: () => _opEdit(r),
+        onDelete: () => _opDelete(r),
+        onHistory: () => _pcHistory(context, r),
+      ));
+    }
     return Column(
       children: [
         Container(
           width: double.infinity,
-          color: const Color(0xFFEEF0F3),
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-          child: Row(
-            children: const [
-              Icon(Icons.swap_vert, size: 18, color: brandDark),
-              SizedBox(width: 6),
-              Text('العمليات الأخيرة',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
-                      color: brandDark)),
-            ],
+          decoration: const BoxDecoration(
+            color: Color(0xFFF3F5F8),
+            border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
           ),
+          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+          child: Column(children: [
+            Row(children: [
+              const Text('العمليات الأخيرة',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900, fontSize: 14, color: brandDark)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFD9DEE6),
+                    borderRadius: BorderRadius.circular(10)),
+                child: Text('${shown.length}',
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF4B5563))),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFE2E6EC),
+                    borderRadius: BorderRadius.circular(11)),
+                child: Row(children: [
+                  _sideChip('all', 'الكل'),
+                  _sideChip('credit', 'له'),
+                  _sideChip('debit', 'عليه'),
+                ]),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(11),
+                onTap: () => setState(() => _searchOpen = !_searchOpen),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                      color: _searchOpen ? brandGoldLight : Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: const Color(0xFFE5E7EB))),
+                  child: const Icon(Icons.search, size: 19, color: brandDark),
+                ),
+              ),
+            ]),
+            if (_searchOpen)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: TextField(
+                  controller: _searchC,
+                  autofocus: true,
+                  onChanged: (_) => _setFilters(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'ابحث في البيان أو المبلغ أو اسم الحساب',
+                    isDense: true,
+                    filled: true,
+                    fillColor: Colors.white,
+                    prefixIcon: const Icon(Icons.search, size: 19),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () {
+                        _searchC.clear();
+                        _setFilters(() {});
+                      },
+                    ),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFD1D5DB))),
+                  ),
+                ),
+              ),
+          ]),
         ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _load,
-            child: _ops.isEmpty && !_opsLoading
-                ? ListView(children: const [
-                    SizedBox(height: 60),
-                    Center(child: Text('لا توجد عمليات')),
+            child: shown.isEmpty && !_opsLoading
+                ? ListView(children: [
+                    const SizedBox(height: 60),
+                    Center(
+                        child: Text(_filtersActive
+                            ? 'لا توجد عمليات مطابقة'
+                            : 'لا توجد عمليات')),
+                    if (_filtersActive)
+                      Center(
+                        child: TextButton(
+                          onPressed: () {
+                            _searchC.clear();
+                            _setFilters(() {
+                              _accFilter = null;
+                              _sideFilter = 'all';
+                            });
+                          },
+                          child: const Text('إعادة ضبط الفلاتر'),
+                        ),
+                      ),
                   ])
                 : Scrollbar(
                     controller: _opsCtl,
@@ -719,10 +1056,10 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
                     child: ListView.builder(
                       controller: _opsCtl,
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-                      itemCount: _ops.length + 1,
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 90),
+                      itemCount: flat.length + 1,
                       itemBuilder: (_, i) {
-                        if (i == _ops.length) {
+                        if (i == flat.length) {
                           if (_opsLoading) {
                             return const Padding(
                                 padding: EdgeInsets.all(14),
@@ -740,16 +1077,7 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
                           }
                           return const SizedBox(height: 4);
                         }
-                        final r = _ops[i];
-                        return PcEntryTile(
-                          key: ValueKey('op-${r['e_id']}'),
-                          r: r,
-                          showAccount: true,
-                          canEdit: canEdit,
-                          onEdit: () => _opEdit(r),
-                          onDelete: () => _opDelete(r),
-                          onHistory: () => _pcHistory(context, r),
-                        );
+                        return flat[i];
                       },
                     ),
                   ),
@@ -757,6 +1085,16 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
         ),
       ],
     );
+  }
+
+  Map<String, dynamic>? get _fabAccount {
+    if (_accs.isEmpty) return null;
+    if (_accFilter != null) {
+      final m = _accs.where((a) => '${a['a_id']}' == _accFilter);
+      if (m.isNotEmpty) return m.first;
+    }
+    final d = _accs.where((a) => a['a_default'] == true);
+    return d.isNotEmpty ? d.first : _accs.first;
   }
 
   Future<void> _load() async {
@@ -908,13 +1246,29 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
     );
     if (ok != true) return;
     try {
-      await _sb.rpc('pc_account_save', params: {
+      final savedId = await _sb.rpc('pc_account_save', params: {
         'p_id': a?['a_id'],
         'p_name': nameC.text,
         'p_note': noteC.text,
         'p_default': isDefault,
         'p_users': picked.toList(),
       });
+      // تحقق من أن الربط حُفظ فعلاً (قراءة الحسابات من جديد)
+      try {
+        final fresh = _rows(await _sb.rpc('pc_accounts_list'));
+        final m = fresh.where((x) => '${x['a_id']}' == '$savedId');
+        if (m.isNotEmpty && picked.isNotEmpty) {
+          final got = ((m.first['a_users'] as List?) ?? const []).length;
+          if (got != picked.length && mounted) {
+            toastOf(context,
+                'تم حفظ الحساب لكن الربط لم يُحفظ كاملاً ($got من ${picked.length})',
+                error: true);
+          } else if (mounted) {
+            toastOf(context, 'تم حفظ الحساب والربط');
+          }
+        }
+        if (mounted) setState(() => _accs = fresh);
+      } catch (_) {}
       _load();
     } catch (e) {
       if (mounted) toastOf(context, arabicError(e), error: true);
@@ -974,45 +1328,69 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
     return Scaffold(
       backgroundColor: brandBg,
       appBar: AppBar(
-        backgroundColor: brandDark,
-        foregroundColor: Colors.white,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('نقدية الجوالات',
-            style: TextStyle(
-                fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+        backgroundColor: Colors.white,
+        foregroundColor: brandDark,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        iconTheme: const IconThemeData(color: brandDark),
+        shape: const Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            Text('نقدية الجوالات',
+                style: TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.w900, color: brandDark)),
+            Text('إدارة الصندوق والحسابات اليومية',
+                style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFF9CA3AF))),
+          ],
+        ),
         actions: [
+          if (manage)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _editAccount(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF4FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBFD3FA)),
+                  ),
+                  child: Row(children: const [
+                    Icon(Icons.add, size: 16, color: Color(0xFF1D4ED8)),
+                    SizedBox(width: 3),
+                    Text('حساب',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1D4ED8))),
+                  ]),
+                ),
+              ),
+            ),
           if (manage)
             IconButton(
               tooltip: 'ترتيب الحسابات',
               icon: Icon(_reorder ? Icons.check : Icons.swap_vert,
-                  color: brandGold),
+                  color: _reorder ? _green : brandDark),
               onPressed: () => setState(() => _reorder = !_reorder),
             ),
+          const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: manage
-          ? Material(
-              color: brandDark.withOpacity(0.55),
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _editAccount(),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add, size: 18, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text('حساب جديد',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white)),
-                    ],
-                  ),
-                ),
-              ),
+      floatingActionButton: can('phones_cash') && _fabAccount != null
+          ? FloatingActionButton.extended(
+              backgroundColor: brandDark,
+              foregroundColor: brandGold,
+              onPressed: () => _addEntry(_fabAccount!),
+              icon: const Icon(Icons.add_circle_outline),
+              label: const Text('إضافة قيد',
+                  style: TextStyle(fontWeight: FontWeight.w900)),
             )
           : null,
       body: _loading
@@ -1020,17 +1398,11 @@ class _PhonesCashPageState extends State<PhonesCashPage> {
           : _err != null
               ? LoadError(
                   error: _err, what: 'تعذّر تحميل الحسابات', onRetry: _load)
-              : LayoutBuilder(
-                  builder: (ctx, c) => Column(
-                    children: [
-                      ConstrainedBox(
-                        constraints:
-                            BoxConstraints(maxHeight: c.maxHeight * 0.5),
-                        child: _accountsPane(manage),
-                      ),
-                      Expanded(child: _opsPane()),
-                    ],
-                  ),
+              : Column(
+                  children: [
+                    _accountsPane(manage),
+                    Expanded(child: _opsPane()),
+                  ],
                 ),
     );
   }
@@ -1156,6 +1528,7 @@ class _PcStatementPageState extends State<PcStatementPage> {
   Future<void> _markRead() async {
     try {
       await _sb.rpc('pc_mark_read', params: {'p_account': _accId});
+      PushService.cancelByData({'notif_key': 'pc'});
       notifyChanged();
     } catch (_) {}
   }
@@ -1256,8 +1629,8 @@ class _PcStatementPageState extends State<PcStatementPage> {
         ],
         headers: const [
           'التاريخ',
-          'البيان',
           'إلى حساب',
+          'البيان',
           'مدين',
           'دائن',
           'الرصيد'
@@ -1266,14 +1639,23 @@ class _PcStatementPageState extends State<PcStatementPage> {
           for (final r in all)
             [
               formatDateTime('${r['e_at']}'),
-              '${r['e_desc']}',
               '${r['e_other']}',
+              '${r['e_desc']}',
               r['e_side'] == 'debit' ? formatAmount(toNum(r['e_amount'])) : '',
               r['e_side'] == 'credit' ? formatAmount(toNum(r['e_amount'])) : '',
               _balText(toNum(r['e_bal'])),
             ]
         ],
-        flex: const [2.2, 3.2, 2, 1.6, 1.6, 2],
+        flex: const [2.2, 2, 3.2, 1.6, 1.6, 2],
+        totalsRow: [
+          '',
+          '',
+          'الإجمالي',
+          formatAmount(_debit),
+          formatAmount(_credit),
+          _balText(_credit - _debit),
+        ],
+        balance: _credit - _debit,
         filename: 'statement_${fileStamp()}.pdf',
       );
     });
@@ -1535,7 +1917,7 @@ class _EntrySheetState extends State<_EntrySheet> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final d = await showDatePicker(
+    final d = await pickDayQuick(
       context: context,
       initialDate: _at,
       firstDate: DateTime(2015),
@@ -1663,11 +2045,14 @@ class _EntrySheetState extends State<_EntrySheet> {
                           fontSize: 12, color: Color(0xFF5B6572))),
                 ),
               const SizedBox(height: 10),
-              TextField(
+              SuggestTextField(
                 controller: _descC,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                    labelText: 'البيان', border: OutlineInputBorder()),
+                cacheKey: 'pc_desc',
+                loader: () async {
+                  final r = await _sb
+                      .rpc('pc_recent', params: {'p_limit': 600, 'p_offset': 0});
+                  return [for (final x in (r as List)) '${(x as Map)['e_desc']}'];
+                },
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
