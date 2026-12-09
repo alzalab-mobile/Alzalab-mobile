@@ -24,6 +24,20 @@ Future<void> loadPerms() async {
     for (final r in (rows as List)) {
       if (r['allowed'] == true) s.add('${r['perm']}');
     }
+    try {
+      final tRows = await supabase.rpc('tasks_my_access');
+      for (final r in (tRows as List)) {
+        final k = '${r['perm']}';
+        if (r['allowed'] == true) {
+          s.add(k);
+        } else {
+          s.remove(k);
+        }
+      }
+    } catch (_) {
+      // احتياط قبل تشغيل part52_tasks_schedule.sql
+      s.add('tasks_view');
+    }
     myPerms = s;
   } catch (_) {}
 }
@@ -84,15 +98,14 @@ const permLabels = <String, String>{
   'entries_view_all': 'قيود الموظفين: عرض قيود كل الموظفين (تبويب القيود)',
   'entries_edit': 'قيود الموظفين: تعديل القيود',
   'entries_delete': 'قيود الموظفين: حذف القيود',
-<<<<<<< HEAD
   'entries_voucher': 'قيود الموظفين: سند صرف (صرف مباشر للموظفين أو للمصاريف العامة)',
-=======
->>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   'entries_journal': 'قيود الموظفين: القيد العادي (مدين/دائن) والنقل بين الحسابات وإنزال السلف يدويًا',
   'purchases_view': 'إدارة المشتريات: عرض الطلبيات والدفتر',
   'purchases_edit': 'إدارة المشتريات: إضافة الأصناف وتعديل الطلبيات وإرسالها',
   'purchases_cost': 'إدارة المشتريات: رؤية تكلفة الأصناف',
   'override_cap': 'تجاوز سقف الحساب (الطلب أو تعديل المبلغ فوق الرصيد الدائن)',
+  'tasks_view': 'جدولة المهام: عرض التبويب والدخول إليه',
+  'tasks_assign': 'جدولة المهام: إرسال مهام وتوجيهات إدارية للموظفين',
 };
 
 // ───────────────────────── الرسائل ─────────────────────────
@@ -120,6 +133,45 @@ Future<void> refreshMsgCounts() async {
       priv: ((r['private_count'] ?? 0) as num).toInt(),
       general: ((r['general_count'] ?? 0) as num).toInt(),
     );
+  } catch (_) {}
+}
+
+// ───────────────────────── تنبيهات جدولة المهام ─────────────────────────
+
+class TaskCounts {
+  final int dueReminders; // مهام محدَّد لها تنبيه وحان وقتها
+  final int unreadDirectives; // توجيهات إدارية جديدة لم تُقرأ بعد
+  final List<Map<String, dynamic>> dueItems;
+  const TaskCounts({
+    this.dueReminders = 0,
+    this.unreadDirectives = 0,
+    this.dueItems = const [],
+  });
+  int get cardBadgeTotal => dueReminders + unreadDirectives;
+}
+
+final ValueNotifier<TaskCounts> taskCounts =
+    ValueNotifier<TaskCounts>(const TaskCounts());
+
+Future<void> refreshTaskCounts() async {
+  if (!can('tasks_view')) {
+    taskCounts.value = const TaskCounts();
+    return;
+  }
+  try {
+    final res = await supabase.rpc('tasks_alert_summary');
+    if (res is Map) {
+      final m = Map<String, dynamic>.from(res);
+      final rawItems = m['due_items'] as List? ?? const [];
+      taskCounts.value = TaskCounts(
+        dueReminders: ((m['due_count'] ?? 0) as num).toInt(),
+        unreadDirectives: ((m['unread_directives'] ?? 0) as num).toInt(),
+        dueItems: [
+          for (final it in rawItems)
+            if (it is Map) Map<String, dynamic>.from(it),
+        ],
+      );
+    }
   } catch (_) {}
 }
 

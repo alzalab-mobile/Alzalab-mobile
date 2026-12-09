@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_state.dart';
 import 'brand.dart';
+import 'notify_service.dart';
 import 'ops_actions.dart';
 import 'utils.dart';
 
@@ -177,10 +180,12 @@ class _PeriodicTabState extends State<PeriodicTab>
         'تم حذف عملية الصرف');
   }
 
-  Future<void> _confirm(Map<String, dynamic> it) => _run(
-      'c${it['p_id']}',
-      () => _sb.rpc('periodic_confirm', params: {'p_payment': it['p_pending_id']}),
-      'تم تأكيد الاستلام');
+  Future<void> _confirm(Map<String, dynamic> it) => _run('c${it['p_id']}', () async {
+        await _sb.rpc('periodic_confirm',
+            params: {'p_payment': it['p_pending_id']});
+        unawaited(NotifyService.instance.dismissEverywhere(
+            'periodic', tab: 'periodic', requestId: '${it['p_pending_id']}'));
+      }, 'تم تأكيد الاستلام');
 
   Future<void> _dispute(Map<String, dynamic> it) async {
     final ok = await confirmDialog(context,
@@ -189,10 +194,12 @@ class _PeriodicTabState extends State<PeriodicTab>
         confirmText: 'لم أستلم',
         confirmColor: _red);
     if (!ok) return;
-    await _run(
-        'x${it['p_id']}',
-        () => _sb.rpc('periodic_dispute', params: {'p_payment': it['p_pending_id']}),
-        'تم تسجيل اعتراضك');
+    await _run('x${it['p_id']}', () async {
+      await _sb.rpc('periodic_dispute',
+          params: {'p_payment': it['p_pending_id']});
+      unawaited(NotifyService.instance.dismissEverywhere(
+          'periodic', tab: 'periodic', requestId: '${it['p_pending_id']}'));
+    }, 'تم تسجيل اعتراضك');
   }
 
   Future<void> _editGeneral(Map<String, dynamic> it) async {

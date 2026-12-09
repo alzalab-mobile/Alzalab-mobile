@@ -83,19 +83,26 @@ class _BrandSegmentedTabsState extends State<BrandSegmentedTabs>
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(widget.icons[i],
-                              size: 18,
+                              size: 17,
                               color: i == sel
                                   ? brandGold
                                   : const Color(0xFF4B5563)),
-                          const SizedBox(width: 6),
-                          Text(widget.labels[i],
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight:
-                                      i == sel ? FontWeight.w800 : FontWeight.w700,
-                                  color: i == sel
-                                      ? brandGold
-                                      : const Color(0xFF4B5563))),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(widget.labels[i],
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: i == sel
+                                          ? FontWeight.w800
+                                          : FontWeight.w700,
+                                      color: i == sel
+                                          ? brandGold
+                                          : const Color(0xFF4B5563))),
+                            ),
+                          ),
                           if (widget.badges != null &&
                               i < widget.badges!.length &&
                               widget.badges![i] > 0) ...[

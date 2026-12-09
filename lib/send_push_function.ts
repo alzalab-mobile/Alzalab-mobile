@@ -24,6 +24,44 @@ function money(v: unknown): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " ر.ي";
 }
 
+function deriveNotifKey(it: Item): string {
+  const reqId = String(it.request_id ?? "").trim();
+  const tab = String(it.tab ?? "").trim();
+  if (tab === "phones" || it.code === "pc_note") return "pc";
+  if (it.code === "msg_general") return "msg:general";
+  if (it.code === "msg_private") return "msg:private";
+  if (it.code === "periodic_paid" || it.code === "periodic_disputed") return "periodic";
+  if (it.code === "sug_reply") return "sug";
+  if (it.code === "task_reminder" && reqId.length > 0) return `task_rem:${reqId}`;
+  if (
+    (it.code === "task_directive_new" ||
+      it.code === "task_directive_status" ||
+      it.code === "task_directive_reply") &&
+    reqId.length > 0
+  ) {
+    return `task_dir:${reqId}`;
+  }
+  if (reqId.length > 0) {
+    switch (it.code) {
+      case "review_new":
+        return `req:${reqId}:review`;
+      case "disputed":
+        return `req:${reqId}:disputed`;
+      case "awaiting_amount":
+        return `req:${reqId}:awaiting`;
+      case "ready_deposit":
+      case "ready_cash":
+        return `req:${reqId}:disburse`;
+      case "disbursed":
+      case "disbursed_helper":
+        return `req:${reqId}:receipt`;
+      default:
+        return `req:${reqId}:info`;
+    }
+  }
+  return "";
+}
+
 function compose(it: Item): { title: string; body: string } {
   const p = it.params ?? {};
   const who = String(p.who ?? "موظف");
@@ -139,6 +177,34 @@ function compose(it: Item): { title: string; body: string } {
           : (act === "edit" ? ("عُدّل قيد " + nm + " ليصبح بمبلغ " + amt) : (what + amt))) + (desc ? " - " + desc : "") + ".",
       };
     }
+    case "task_directive_new":
+      return {
+        title: "توجيه مهمة جديد من " + who,
+        body: String(p.title ?? "لديك مهمة موجهة جديدة"),
+      };
+    case "task_directive_status": {
+      const st = String(p.status ?? "");
+      const stLabel = st === "done"
+        ? "تم تنفيذ المهمة"
+        : (st === "not_done"
+          ? "تعذر تنفيذ المهمة"
+          : (st === "closed" ? "تم اعتماد إغلاق التوجيه" : "تحديث حالة التوجيه"));
+      const note = String(p.note ?? "").trim();
+      return {
+        title: stLabel + " - " + who,
+        body: String(p.title ?? "") + (note ? " (" + note + ")" : ""),
+      };
+    }
+    case "task_directive_reply":
+      return {
+        title: "رد جديد على التوجيه من " + who,
+        body: String(p.title ?? "") + (p.body ? ": " + String(p.body) : ""),
+      };
+    case "task_reminder":
+      return {
+        title: "تذكير بمهمة مجدولة",
+        body: String(p.title ?? "حان موعد تنفيذ المهمة"),
+      };
     default:
       return { title: "الزلب موبايل", body: "لديك إشعار جديد" };
   }
@@ -245,6 +311,7 @@ Deno.serve(async (req) => {
 
   for (const it of items) {
     const { title, body } = compose(it);
+    const notifKey = deriveNotifKey(it);
     for (const token of byUser.get(it.user_id) ?? []) {
       const res = await fetch(url, {
         method: "POST",
@@ -257,10 +324,15 @@ Deno.serve(async (req) => {
               tab: it.tab ?? "",
               request_id: it.request_id ?? "",
               code: it.code,
+              notif_key: notifKey,
             },
             android: {
               priority: "HIGH",
-              notification: { channel_id: CHANNEL_ID, sound: "default" },
+              notification: {
+                channel_id: CHANNEL_ID,
+                sound: "default",
+                ...(notifKey ? { tag: notifKey } : {}),
+              },
             },
           },
         }),

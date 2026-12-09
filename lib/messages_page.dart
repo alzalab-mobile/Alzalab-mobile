@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,7 +7,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'brand_tabs.dart';
 import 'main.dart' show supabase;
-import 'push_service.dart';
+import 'notify_service.dart';
 import 'utils.dart';
 
 // ألوان تمييز الرسائل: العامة ذهبية، الخاصة زرقاء
@@ -371,10 +373,13 @@ class _ChatState extends State<_Chat> {
       // وضع علامة القراءة
       if (_general) {
         await supabase.rpc('mark_general_read');
-        PushService.instance.dismissEverywhere('msg:general', tab: 'messages');
+        unawaited(NotifyService.instance
+            .dismissEverywhere('msg:general', tab: 'messages'));
       } else if (_rows.any((r) => r['sender_id'] == widget.otherId && r['read_at'] == null)) {
         await supabase
             .rpc('mark_conversation_read', params: {'p_other': widget.otherId});
+        unawaited(NotifyService.instance.dismissEverywhere(
+            'msg:private:${widget.otherId}', tab: 'messages'));
       }
       refreshMsgCounts();
     } on PostgrestException catch (e) {

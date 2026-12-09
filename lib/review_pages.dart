@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'account_details.dart';
 import 'app_state.dart';
 import 'main.dart' show supabase;
+import 'notify_service.dart';
 import 'ops_actions.dart';
 import 'utils.dart';
 
@@ -120,12 +123,25 @@ class _ReviewPageState extends State<ReviewPage>
 
   Future<void> _run(
       String id, String fn, Map<String, dynamic> params, String ok) async {
+    if (_busy.contains(id)) return;
     setState(() => _busy.add(id));
+    final nKey = fn == 'resolve_dispute' ? 'req:$id:disputed' : 'req:$id:review';
     try {
       await supabase.rpc(fn, params: params);
+      unawaited(NotifyService.instance.dismissEverywhere(
+          nKey, tab: 'review', requestId: id));
       _toast(ok);
     } on PostgrestException catch (e) {
-      _toast(arabicError(e), error: true);
+      final m = e.message.toLowerCase();
+      if (m.contains('request not pending') ||
+          m.contains('invalid request status') ||
+          m.contains('already')) {
+        unawaited(NotifyService.instance.dismissEverywhere(
+            nKey, tab: 'review', requestId: id));
+        _toast('تم التعامل مع هذا الطلب مسبقاً');
+      } else {
+        _toast(arabicError(e), error: true);
+      }
     } catch (_) {
       _toast('تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى', error: true);
     }

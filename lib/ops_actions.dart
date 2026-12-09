@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_state.dart';
 import 'main.dart' show supabase;
+import 'notify_service.dart';
 import 'utils.dart';
 
 String latinDigits(String input) {
@@ -49,6 +52,7 @@ Future<bool> deleteOperation(
   try {
     await supabase.rpc('delete_request',
         params: {'p_id': r['id'], 'p_reason': reason});
+    unawaited(NotifyService.instance.dismissEverywhere('req:${r['id']}', requestId: '${r['id']}'));
     toastOf(context, 'تم حذف العملية');
     notifyChanged();
     return true;
@@ -128,6 +132,7 @@ Future<bool> modifyAmountFlow(
     toastOf(context, 'تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى', error: true);
     return false;
   }
+  unawaited(NotifyService.instance.dismissEverywhere('req:${r['id']}:review', tab: 'review', requestId: '${r['id']}'));
   if (context.mounted) {
     toastOf(context, 'أُرسل المبلغ المعدّل إلى $who بانتظار رده');
   }
@@ -214,6 +219,7 @@ class _AmountDialogState extends State<_AmountDialog> {
 /// قبول المبلغ المعدّل أو رفضه (من صاحب الطلب)
 Future<bool> answerModifiedAmount(
     BuildContext context, Map<String, dynamic> r, bool accept) async {
+  final reqId = '${r['id']}';
   try {
     if (accept) {
       await supabase.rpc('accept_modified_amount', params: {'p_id': r['id']});
@@ -233,9 +239,19 @@ Future<bool> answerModifiedAmount(
           params: {'p_id': r['id'], 'p_reason': reason});
       toastOf(context, 'تم رفض المبلغ المعدّل وإنهاء الطلب');
     }
+    unawaited(NotifyService.instance.dismissEverywhere(
+        'req:$reqId:awaiting', tab: 'request', requestId: reqId));
     notifyChanged();
     return true;
   } on PostgrestException catch (e) {
+    final m = e.message.toLowerCase();
+    if (m.contains('not awaiting') || m.contains('invalid request status') || m.contains('already')) {
+      unawaited(NotifyService.instance.dismissEverywhere(
+          'req:$reqId:awaiting', tab: 'request', requestId: reqId));
+      notifyChanged();
+      toastOf(context, 'تم التعامل مع هذا الطلب مسبقاً');
+      return true;
+    }
     toastOf(context, arabicError(e), error: true);
   } catch (_) {
     toastOf(context, 'تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى', error: true);

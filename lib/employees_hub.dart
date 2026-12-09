@@ -2,10 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'app_state.dart';
 import 'brand.dart';
-<<<<<<< HEAD
-=======
-import 'salaries_page.dart';
->>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
 import 'staff_entries_page.dart';
 import 'staff_schedule_page.dart';
 import 'users_admin_page.dart';
@@ -78,7 +74,6 @@ class EmployeesHubPage extends StatelessWidget {
                   'المستخدمون والتسجيل والصلاحيات',
                   'طلبات التسجيل • الصلاحيات • بيانات المستخدمين',
                   UsersAdminPage(isManager: isManager)),
-<<<<<<< HEAD
             if (can('salaries_manage') || can('entries_journal'))
               _tile(
                   context,
@@ -95,28 +90,6 @@ class EmployeesHubPage extends StatelessWidget {
                   'قيود الموظفين',
                   'إضافة قيد (إضافي • خصم • قيد • نقل) لموظف أو عدة موظفين • عرض القيود وتأكيدها ✓',
                   const StaffEntriesPage()),
-=======
-            if (can('salaries_manage'))
-              _tile(context, Icons.payments_outlined, 'الرواتب',
-                  'تحديد الراتب الشهري لكل موظف', const SalariesPage()),
-            if (can('salaries_manage') || can('entries_journal'))
-              _tile(
-                  context,
-                  Icons.event_repeat_outlined,
-                  'جدولة الرواتب والسلف',
-                  'عدد الأقساط ومواعيد الإنزال • إنزال قسط الآن',
-                  const StaffSchedulePage()),
-            if (can('entries_add') || can('entries_journal'))
-              _tile(
-                  context,
-                  Icons.post_add_outlined,
-                  'إضافة قيد لموظف',
-                  'إضافي • خصم • قسط سلفة • قيد عادي ونقل بين الحسابات',
-                  const AddStaffEntryPage()),
-            if (can('entries_view_all'))
-              _tile(context, Icons.receipt_long_outlined, 'قيود الموظفين',
-                  'كل القيود مع تأكيد القيد المحاسبي ✓', const StaffEntriesPage()),
->>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
           ],
         ),
       ),

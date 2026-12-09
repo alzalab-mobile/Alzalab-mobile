@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_state.dart';
 import 'brand_tabs.dart';
 import 'main.dart' show supabase;
+import 'notify_service.dart';
 import 'ops_actions.dart';
 import 'periodic_page.dart';
 import 'utils.dart';
@@ -191,12 +194,27 @@ class _DisburseListState extends State<DisburseList>
 
   Future<void> _rpc(String id, String fn, Map<String, dynamic> params,
       String ok) async {
+    if (_busy.contains(id)) return;
     setState(() => _busy.add(id));
     try {
       await supabase.rpc(fn, params: params);
+      if (fn == 'disburse_request') {
+        unawaited(NotifyService.instance.dismissEverywhere(
+            'req:$id:disburse', tab: 'disburse', requestId: id));
+      }
       _toast(ok);
     } on PostgrestException catch (e) {
-      _toast(arabicError(e), error: true);
+      final m = e.message.toLowerCase();
+      if (fn == 'disburse_request' &&
+          (m.contains('request not approved') ||
+              m.contains('invalid request status') ||
+              m.contains('already'))) {
+        unawaited(NotifyService.instance.dismissEverywhere(
+            'req:$id:disburse', tab: 'disburse', requestId: id));
+        _toast('تم التعامل مع هذا الطلب مسبقاً');
+      } else {
+        _toast(arabicError(e), error: true);
+      }
     } catch (_) {
       _toast('تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى', error: true);
     }

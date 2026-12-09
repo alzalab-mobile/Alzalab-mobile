@@ -20,6 +20,7 @@ import 'notify_service.dart';
 import 'push_service.dart';
 import 'register_page.dart';
 import 'splash_page.dart';
+import 'tasks_schedule_page.dart';
 import 'users_admin_page.dart';
 import 'registrations_page.dart';
 import 'utils.dart';
@@ -590,6 +591,7 @@ class _HomePageState extends State<HomePage> {
     p['suggestions_unread'] = 0;
     await loadPerms();
     refreshMsgCounts();
+    refreshTaskCounts();
     NotifyService.instance.start(supabase.auth.currentUser!.id, '${p['role']}',
         name: '${p['full_name'] ?? ''}');
     PushService.instance.register();
@@ -686,6 +688,11 @@ class _HomePageState extends State<HomePage> {
                 const Padding(
                   padding: EdgeInsetsDirectional.only(end: 6),
                   child: UnbookedButton(),
+                ),
+              if (data != null && can('tasks_view'))
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: TasksAlertButton(role: '${data['role']}'),
                 ),
               if (data != null && can('messages_read'))
                 Padding(

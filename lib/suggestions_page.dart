@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_state.dart';
 import 'brand.dart';
 import 'main.dart' show supabase, roleNames;
+import 'notify_service.dart';
 import 'utils.dart';
 
 /// نافذة كتابة/تعديل اقتراح. تُرجع النص أو null عند التراجع.
@@ -468,6 +471,7 @@ class _SuggestionsAdminPageState extends State<SuggestionsAdminPage> {
     if (opening && s['read_at'] == null) {
       try {
         await supabase.rpc('mark_suggestion_read', params: {'p_id': id});
+        unawaited(NotifyService.instance.dismissEverywhere('sug:$id', tab: 'suggestions', requestId: id));
         s['read_at'] = DateTime.now().toIso8601String();
         notifyChanged();
         if (mounted) setState(() {});

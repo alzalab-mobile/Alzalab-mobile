@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'main.dart' show supabase, roleNames;
+import 'notify_service.dart';
 import 'register_page.dart' show latinDigits;
 import 'app_state.dart' show notifyChanged;
 import 'utils.dart' show confirmDialog;
@@ -63,6 +66,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
       if (!yes) return;
       try {
         await supabase.rpc('approve_reset', params: {'p_id': r['id']});
+        unawaited(NotifyService.instance.dismissEverywhere('reg:${r['id']}', tab: 'registrations', requestId: '${r['id']}'));
         _toast('تم اعتماد كلمة المرور الجديدة');
       } catch (e) {
         _toast(_err(e), error: true);
@@ -85,6 +89,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
         'p_role': res['role'],
         'p_cap': res['cap'],
       });
+      unawaited(NotifyService.instance.dismissEverywhere('reg:${r['id']}', tab: 'registrations', requestId: '${r['id']}'));
       _toast('تم اعتماد المستخدم، يمكنه الدخول الآن');
     } catch (e) {
       _toast(_err(e), error: true);
@@ -126,6 +131,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
             'p_id': r['id'],
             'p_reason': reason.isEmpty ? null : reason,
           });
+      unawaited(NotifyService.instance.dismissEverywhere('reg:${r['id']}', tab: 'registrations', requestId: '${r['id']}'));
       _toast('تم رفض الطلب');
     } on PostgrestException catch (e) {
       _toast(_err(e.message), error: true);

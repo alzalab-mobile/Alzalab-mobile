@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'brand_tabs.dart';
 import 'main.dart' show supabase;
+import 'notify_service.dart';
 import 'ops_actions.dart';
 import 'utils.dart';
 
@@ -237,11 +239,24 @@ class _KindRequestsTabState extends State<KindRequestsTab>
   }
 
   Future<void> _rpc(String fn, String id, String okMessage) async {
+    final key = fn == 'cancel_request' ? 'req:$id' : 'req:$id:receipt';
     try {
       await supabase.rpc(fn, params: {'p_id': id});
+      unawaited(NotifyService.instance.dismissEverywhere(
+          key, tab: 'request', requestId: id));
       _toast(okMessage);
     } on PostgrestException catch (e) {
-      _toast(arabicError(e), error: true);
+      final m = e.message.toLowerCase();
+      if (m.contains('not disbursed') ||
+          m.contains('invalid request status') ||
+          m.contains('cannot cancel') ||
+          m.contains('already')) {
+        unawaited(NotifyService.instance.dismissEverywhere(
+            key, tab: 'request', requestId: id));
+        _toast('تم التعامل مع هذا الطلب مسبقاً');
+      } else {
+        _toast(arabicError(e), error: true);
+      }
     } catch (_) {
       _toast('تعذّر الاتصال. تحقق من الإنترنت وحاول مرة أخرى', error: true);
     }

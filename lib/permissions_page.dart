@@ -235,15 +235,14 @@ const _permSections = <_PermSection>[
     'cash_periodic_delete', 'periodic_pay_edit',
   ]),
   _PermSection('الرواتب وقيود الموظفين', Icons.payments_outlined, [
-<<<<<<< HEAD
     'salaries_manage', 'entries_add', 'entries_journal', 'entries_voucher', 'entries_view_all',
-=======
-    'salaries_manage', 'entries_add', 'entries_journal', 'entries_view_all',
->>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
     'entries_edit', 'entries_delete',
   ]),
   _PermSection('المشتريات', Icons.shopping_cart_outlined, [
     'purchases_view', 'purchases_edit', 'purchases_cost',
+  ]),
+  _PermSection('جدولة المهام', Icons.task_alt_outlined, [
+    'tasks_view', 'tasks_assign',
   ]),
   _PermSection('بيانات النظام', Icons.storage_outlined, [
     'sysdata_view', 'sysdata_source', 'sysdata_suppliers', 'sysdata_customers',
@@ -268,6 +267,7 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
   final Map<String, List<bool>> _vals = {};
   final Map<String, List<bool>> _defaults = {};
   bool _loading = true;
+  bool _tasksSqlMissing = false;
   String? _error;
   final Set<String> _busy = {};
   String _q = '';
@@ -284,10 +284,35 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
         for (final u in widget.users)
           supabase.rpc('user_permissions_of', params: {'p_user': u['id']}),
       ]);
+      var tasksMissing = false;
+      final taskResults = await Future.wait([
+        for (final u in widget.users)
+          supabase
+              .rpc('tasks_user_access_of', params: {'p_user': u['id']})
+              .then<List<dynamic>>((v) => List<dynamic>.from(v as List))
+              .catchError((_) {
+            tasksMissing = true;
+            final role = '${u['role'] ?? ''}';
+            return <dynamic>[
+              {'perm': 'tasks_view', 'allowed': true, 'is_default': true},
+              {
+                'perm': 'tasks_assign',
+                'allowed': role == 'manager' || role == 'deputy',
+                'is_default': true,
+              },
+            ];
+          }),
+      ]);
       final vals = <String, List<bool>>{};
       final defs = <String, List<bool>>{};
-      for (final res in results) {
-        for (final row in (res as List)) {
+      for (var i = 0; i < results.length; i++) {
+        for (final row in (results[i] as List)) {
+          final m = Map<String, dynamic>.from(row as Map);
+          final k = '${m['perm']}';
+          (vals[k] ??= []).add(m['allowed'] == true);
+          (defs[k] ??= []).add(m['is_default'] == true);
+        }
+        for (final row in taskResults[i]) {
           final m = Map<String, dynamic>.from(row as Map);
           final k = '${m['perm']}';
           (vals[k] ??= []).add(m['allowed'] == true);
@@ -302,6 +327,7 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
         _defaults
           ..clear()
           ..addAll(defs);
+        _tasksSqlMissing = tasksMissing;
         _loading = false;
       });
     } catch (e) {
@@ -314,14 +340,27 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
     }
   }
 
-  Future<void> _toggle(String perm, bool value) async {
-    setState(() => _busy.add(perm));
-    try {
-      await supabase.rpc('set_permissions', params: {
-        'p_users': [for (final u in widget.users) u['id']],
+  Future<void> _savePerm(String perm, bool value) async {
+    final ids = [for (final u in widget.users) u['id']];
+    if (perm == 'tasks_view' || perm == 'tasks_assign') {
+      await supabase.rpc('tasks_set_access', params: {
+        'p_users': ids,
         'p_perm': perm,
         'p_allowed': value,
       });
+    } else {
+      await supabase.rpc('set_permissions', params: {
+        'p_users': ids,
+        'p_perm': perm,
+        'p_allowed': value,
+      });
+    }
+  }
+
+  Future<void> _toggle(String perm, bool value) async {
+    setState(() => _busy.add(perm));
+    try {
+      await _savePerm(perm, value);
       await _load();
       notifyChanged();
     } on PostgrestException catch (e) {
@@ -352,11 +391,7 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
     setState(() => _busy.addAll(todo));
     try {
       for (final k in todo) {
-        await supabase.rpc('set_permissions', params: {
-          'p_users': [for (final u in widget.users) u['id']],
-          'p_perm': k,
-          'p_allowed': value,
-        });
+        await _savePerm(k, value);
       }
       await _load();
       notifyChanged();
@@ -441,6 +476,23 @@ class _PermissionEditorPageState extends State<PermissionEditorPage> {
             ]),
             childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             children: [
+              if (_tasksSqlMissing && sec.title == 'جدولة المهام')
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'لتفعيل حفظ صلاحيات جدولة المهام، نفّذ ملف part52_tasks_schedule.sql في Supabase SQL Editor.',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF92400E)),
+                  ),
+                ),
               Row(children: [
                 TextButton(
                   onPressed: () => _toggleMany(keys, true),

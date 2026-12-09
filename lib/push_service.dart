@@ -21,6 +21,7 @@ class PushService {
   static final instance = PushService._();
 
   final _local = FlutterLocalNotificationsPlugin();
+  final Set<String> _seenMsgIds = {};
   String? _token;
   bool _ready = false;
   StreamSubscription? _s1, _s2, _s3;
@@ -32,9 +33,46 @@ class PushService {
     importance: Importance.high,
   );
 
+  static String deriveNotifKey(Map<String, dynamic> data) {
+    final direct = '${data['notif_key'] ?? ''}'.trim();
+    if (direct.isNotEmpty) return direct;
+    final tab = '${data['tab'] ?? ''}'.trim();
+    final reqId = '${data['request_id'] ?? ''}'.trim();
+    final code = '${data['code'] ?? ''}'.trim();
+    if (tab == 'phones' || code == 'pc_note') return 'pc';
+    if (code == 'msg_general') return 'msg:general';
+    if (code == 'msg_private') return 'msg:private';
+    if (code == 'task_reminder' && reqId.isNotEmpty) return 'task_rem:$reqId';
+    if ((code == 'task_directive_new' ||
+            code == 'task_directive_status' ||
+            code == 'task_directive_reply') &&
+        reqId.isNotEmpty) {
+      return 'task_dir:$reqId';
+    }
+    if (reqId.isNotEmpty) {
+      switch (code) {
+        case 'review_new':
+          return 'req:$reqId:review';
+        case 'disputed':
+          return 'req:$reqId:disputed';
+        case 'awaiting_amount':
+          return 'req:$reqId:awaiting';
+        case 'ready_deposit':
+        case 'ready_cash':
+          return 'req:$reqId:disburse';
+        case 'disbursed':
+        case 'disbursed_helper':
+          return 'req:$reqId:receipt';
+        default:
+          return 'req:$reqId:info';
+      }
+    }
+    return '';
+  }
+
   static Future<void> cancelByData(Map<String, dynamic> data,
       {FlutterLocalNotificationsPlugin? plugin}) async {
-    final key = '${data['notif_key'] ?? ''}'.trim();
+    final key = deriveNotifKey(data);
     if (key.isEmpty) return;
     try {
       final local = plugin ?? FlutterLocalNotificationsPlugin();
@@ -98,8 +136,13 @@ class PushService {
       }
       _s3 = FirebaseMessaging.onMessage.listen((m) async {
         if ('${m.data['action']}' == 'dismiss') {
+          final key = deriveNotifKey(m.data);
           await cancelByData(m.data, plugin: _local);
-          NotifyService.instance.dismissDialogFor(m.data);
+          if (key.isNotEmpty) {
+            NotifyService.instance.dismissLocally(key);
+          } else {
+            NotifyService.instance.dismissDialogFor(m.data);
+          }
           notifyChanged();
           refreshMsgCounts();
           return;
@@ -109,12 +152,29 @@ class PushService {
             !NotifyService.instance.isPrefEnabled(prefKey)) {
           return;
         }
+        final msgId = m.messageId;
+        if (msgId != null && msgId.isNotEmpty && !_seenMsgIds.add(msgId)) {
+          return;
+        }
+        final nKey = deriveNotifKey(m.data);
+        if (nKey.isNotEmpty && NotifyService.instance.isDismissed(nKey)) {
+          return;
+        }
         if ('${m.data['tab']}' == 'phones') {
           NotifyService.instance.showPushAlert(
             m.notification?.title ?? 'نقدية الجوالات',
             m.notification?.body ?? '',
             phones: true,
-            notifKey: '${m.data['notif_key'] ?? ''}',
+            notifKey: nKey,
+          );
+        } else if ('${m.data['tab']}' == 'tasks') {
+          refreshTaskCounts();
+          notifyChanged();
+          NotifyService.instance.showPushAlert(
+            m.notification?.title ?? 'جدولة المهام',
+            m.notification?.body ?? '',
+            tasks: true,
+            notifKey: nKey,
           );
         }
       });
@@ -159,6 +219,15 @@ class PushService {
 
   void _open(RemoteMessage m) {
     final tab = '${m.data['tab'] ?? ''}';
+    final reqId = '${m.data['request_id'] ?? ''}'.trim();
+    final nKey = deriveNotifKey(m.data);
+    if (nKey.isNotEmpty) {
+      NotifyService.instance.dismissEverywhere(
+        nKey,
+        tab: tab.isEmpty ? null : tab,
+        requestId: reqId.isEmpty ? null : reqId,
+      );
+    }
     if (tab.isNotEmpty) NotifyService.instance.openTab(tab);
   }
 

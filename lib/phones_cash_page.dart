@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'desc_suggest.dart';
 import 'dart:ui' as ui;
@@ -13,7 +14,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'ops_actions.dart';
 import 'pdf_export.dart';
-import 'push_service.dart';
+import 'notify_service.dart';
 import 'utils.dart';
 
 final _sb = Supabase.instance.client;
@@ -1528,7 +1529,7 @@ class _PcStatementPageState extends State<PcStatementPage> {
   Future<void> _markRead() async {
     try {
       await _sb.rpc('pc_mark_read', params: {'p_account': _accId});
-      PushService.cancelByData({'notif_key': 'pc'});
+      unawaited(NotifyService.instance.dismissEverywhere('pc', tab: 'phones'));
       notifyChanged();
     } catch (_) {}
   }

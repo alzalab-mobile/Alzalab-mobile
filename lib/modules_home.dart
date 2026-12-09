@@ -13,6 +13,7 @@ import 'phones_cash_page.dart';
 import 'purchases_page.dart';
 import 'requests_page.dart';
 import 'returns_page.dart';
+import 'tasks_schedule_page.dart';
 import 'utils.dart';
 import 'summary_card.dart';
 
@@ -47,18 +48,20 @@ const _returns = _Module(
 
 const _staffMod = _Module(
   'إدارة الموظفين',
-<<<<<<< HEAD
   'المستخدمون والرواتب والقيود',
-=======
-  'المستخدمون والرواتب والقيود وجدولة السلف',
->>>>>>> ff66b8e993d7499b659e38f39c86748f7124419f
   Icons.groups_2_outlined,
+  enabled: true,
+);
+
+const _tasksMod = _Module(
+  'جدولة المهام',
+  'المهام اليومية والمجدولة والتوجيهات',
+  Icons.task_alt_outlined,
   enabled: true,
 );
 
 const _soon = <_Module>[
   _Module('إدارة المشتريات', 'طلبات الموردين', Icons.shopping_cart_outlined),
-  _Module('إدارة المخازن', 'الجرد والأصناف', Icons.inventory_2_outlined),
   _Module('إدارة الصيانة', 'استلام وتسليم الأجهزة', Icons.settings_outlined),
 ];
 
@@ -95,6 +98,13 @@ class ModulesHome extends StatelessWidget {
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => EmployeesHubPage(role: role)));
       notifyChanged();
+      return;
+    }
+    if (m.title == _tasksMod.title && can('tasks_view')) {
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => TasksSchedulePage(role: role)));
+      notifyChanged();
+      refreshTaskCounts();
       return;
     }
     _soonToast(context, m);
@@ -142,7 +152,7 @@ class ModulesHome extends StatelessWidget {
                     border: Border.all(color: const Color(0xFFF1F2F4)),
                   ),
                   child: Text(
-                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0) + (canOpenEmployeesHub() ? 1 : 0)} مفعّل من ${_soon.length + 4}',
+                      '${1 + (can('phones_cash') ? 1 : 0) + (can('returns_view') ? 1 : 0) + (can('purchases_view') ? 1 : 0) + (canOpenEmployeesHub() ? 1 : 0) + (can('tasks_view') ? 1 : 0)} مفعّل من ${_soon.length + 5}',
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -193,18 +203,6 @@ class ModulesHome extends StatelessWidget {
               )),
               const SizedBox(height: 12),
             ],
-            if (canOpenEmployeesHub()) ...[
-              _activeCard(
-                context,
-                _staffMod,
-                () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => EmployeesHubPage(role: role)));
-                  notifyChanged();
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
             GridView.count(
               crossAxisCount: columns,
               shrinkWrap: true,
@@ -214,6 +212,7 @@ class ModulesHome extends StatelessWidget {
               childAspectRatio: 1.4,
               children: [
                 if (canOpenEmployeesHub()) _soonCard(context, _staffMod),
+                if (can('tasks_view')) _soonCard(context, _tasksMod),
                 for (final m in _soon) _soonCard(context, m),
               ],
             ),
@@ -492,8 +491,10 @@ class ModulesHome extends StatelessWidget {
 
   Widget _soonCard(BuildContext context, _Module m) {
     final active = (m.title == 'إدارة المشتريات' && can('purchases_view')) ||
-        (m.title == _staffMod.title && canOpenEmployeesHub());
-    return Material(
+        (m.title == _staffMod.title && canOpenEmployeesHub()) ||
+        (m.title == _tasksMod.title && can('tasks_view'));
+    final isTasks = m.title == _tasksMod.title;
+    final card = Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
@@ -554,6 +555,8 @@ class ModulesHome extends StatelessWidget {
                           color: brandDark)),
                   const SizedBox(height: 1),
                   Text(m.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 10, color: Color(0xFF9CA3AF))),
                 ],
@@ -562,6 +565,39 @@ class ModulesHome extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!isTasks) return card;
+    return ValueListenableBuilder<TaskCounts>(
+      valueListenable: taskCounts,
+      builder: (context, tc, _) {
+        final n = tc.cardBadgeTotal;
+        if (n <= 0) return card;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            card,
+            PositionedDirectional(
+              top: -7,
+              end: 10,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white, width: 2),
+                ),
+                child: Text(n > 99 ? '99+' : '$n',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900)),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

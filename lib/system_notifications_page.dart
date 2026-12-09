@@ -105,6 +105,13 @@ const systemNotifOptions = <NotifOption>[
     subtitle: 'تنبيه عند وجود طلب انضمام مستخدم جديد',
     icon: Icons.person_add_alt_1_outlined,
   ),
+  NotifOption(
+    key: 'tasks',
+    group: 'الأقسام والحسابات',
+    title: 'جدولة المهام والتوجيهات',
+    subtitle: 'تنبيهات المهام المجدولة وتوجيهات الإدارة وردودها',
+    icon: Icons.task_alt_outlined,
+  ),
 ];
 
 /// جسم شاشة إشعارات النظام (يُستخدم داخل بيانات النظام أو كشاشة مستقلة).

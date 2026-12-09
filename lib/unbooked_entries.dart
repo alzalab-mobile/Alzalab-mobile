@@ -6,6 +6,7 @@ import 'app_state.dart';
 import 'brand.dart';
 import 'brand_tabs.dart';
 import 'main.dart' show supabase;
+import 'notify_service.dart';
 import 'ops_actions.dart' show toastOf;
 import 'period_filter.dart' show Period, PeriodKind;
 import 'returns_page.dart' show showReturnInvoiceSheet;
@@ -260,6 +261,7 @@ class _UnbookedPageState extends State<UnbookedPage> {
     _sessionBookedInv.removeWhere((x) => '${x['p_id']}' == id);
     _sessionBookedInv.insert(0, copy);
     _undoStack.add(_BookedUndo(isInvoice: true, item: copy));
+    unawaited(NotifyService.instance.dismissEverywhere('unbooked', tab: 'unbooked'));
   }
 
   Future<void> _setStaffBooked(Map<String, dynamic> e, bool booked,
@@ -278,6 +280,7 @@ class _UnbookedPageState extends State<UnbookedPage> {
         _sessionBookedStaff.removeWhere((x) => '${x['e_id']}' == id);
         _sessionBookedStaff.insert(0, copy);
         _undoStack.add(_BookedUndo(isInvoice: false, item: copy));
+        unawaited(NotifyService.instance.dismissEverywhere('unbooked', tab: 'unbooked'));
         if (mounted) toastOf(context, 'تم تقييد القيد ونقله إلى المقيدة');
       } else {
         _sessionBookedStaff.removeWhere((x) => '${x['e_id']}' == id);
